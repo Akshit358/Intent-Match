@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>IntentMatch job search</title>
+<meta name="claude:search" content="A job search for Australian software roles. You describe the job you want in plain English and it ranks real job ads by meaning, skills, level and location, with a reason for each. Save jobs, track applications and keep searches. Dark blue header, white results list.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Red+Hat+Display:wght@500;700&family=Red+Hat+Text:wght@400;500;600&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#070f26);--ink:light-dark(#10172b,#e9edf8);--soft:light-dark(#55607c,#a5b0ce);--line:light-dark(#d9deea,#24315a);--panel:light-dark(#eef1f8,#101b3d);--band:light-dark(#0b1f4b,#0b1a42);--hot:light-dark(#d10e58,#ff5c98);--blue:light-dark(#1b3f94,#9db8ff)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Red Hat Text",system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Red Hat Display",system-ui,sans-serif;font-weight:700;line-height:1.1;margin:0;text-wrap:balance}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer}[hidden]{display:none!important}
+:focus-visible{outline:3px solid var(--hot);outline-offset:2px}
+.w{max-width:1080px;margin:auto;padding-inline:max(16px,4vw)}
+.btn{min-height:44px;padding:0 18px;border:1px solid var(--line);border-radius:6px;background:var(--bg);font-weight:600}
+.btn:hover{border-color:var(--blue)}.btn.hot{background:#d10e58;border-color:#d10e58;color:#fff}.btn.hot:hover{background:#b00a49}
+.btn[aria-pressed=true]{background:var(--panel);border-color:var(--blue);color:var(--blue)}
+.link{border:0;background:none;padding:8px 0;min-height:44px;color:var(--blue);font-weight:600;text-decoration:underline;text-underline-offset:3px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style></head><body>
+<style>
+.top{background:var(--band);color:#fff;padding-block:14px 34px}
+.bar{display:flex;align-items:center;gap:6px 18px;flex-wrap:wrap;margin-bottom:26px}
+.bar b{font:700 20px "Red Hat Display",sans-serif;margin-right:auto}
+.bar button{background:none;border:0;color:#d5def6;min-height:44px;padding:0 4px;font-weight:600;border-bottom:3px solid transparent}
+.bar button[aria-current=page]{color:#fff;border-color:#ff5c98}
+.top h1{font-size:clamp(30px,5vw,46px);margin-bottom:16px}
+.ask{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;background:#fff;border-radius:10px;padding:10px}
+.ask textarea{border:0;background:#fff;color:#10172b;resize:vertical;min-height:76px;padding:8px;font-size:18px;border-radius:6px}
+.ask .btn{align-self:end;min-height:50px;font-size:17px}
+.eg{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.eg button{background:#1b3370;color:#e6ecff;border:0;border-radius:6px;min-height:44px;padding:6px 12px;text-align:left;font-size:15px}.eg button:hover{background:#274593}
+@media(max-width:560px){.ask{grid-template-columns:1fr}.ask .btn{width:100%}.ask textarea{min-height:124px}}
+</style>
+<header class="top"><div class="w">
+ <nav class="bar" aria-label="Main"><b>IntentMatch</b>
+  <button id="nav-search" aria-current="page">Search</button><button id="nav-saved">Saved jobs <span id="saved-n"></span></button><button id="account"></button></nav>
+ <div id="hero"><h1>Describe the job you want</h1>
+ <form class="ask" id="form"><textarea id="q" aria-label="Describe the job you want" maxlength="2000">Graduate Python job in Melbourne, some days remote. Renewable energy would be great, no defence.</textarea><button class="btn hot" id="go">Find jobs</button></form>
+ <div class="eg" id="eg" aria-label="Examples"></div></div>
+</div></header>
+<style>
+main{padding-block:22px 60px}
+.read{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:6px}
+.chip{display:inline-flex;align-items:center;background:var(--panel);border-radius:6px;padding:4px 10px;font-size:15px;font-weight:500}
+.chip.no{background:none;box-shadow:inset 0 0 0 1px var(--hot);color:var(--hot)}
+.tools{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;margin:14px 0 4px}
+.tools h2{font-size:22px;margin-right:auto}
+.tools label{display:flex;align-items:center;gap:8px;min-height:44px}.tools input{width:20px;height:20px;accent-color:#d10e58}
+.note{color:var(--soft);font-size:15px;margin:4px 0}
+.job{display:grid;grid-template-columns:84px minmax(0,1fr) auto;gap:4px 18px;padding:20px 0;border-top:1px solid var(--line)}
+.sc{font:700 34px/1 "Red Hat Display",sans-serif;color:var(--blue)}.sc small{display:block;font:500 13px/1.3 "Red Hat Text",sans-serif;color:var(--soft);margin-top:4px}
+.job:first-child .sc{color:var(--hot)}
+.job h3{font-size:20px;line-height:1.2}.job h3 a{color:inherit;text-decoration-thickness:1px;text-underline-offset:4px}
+.who{color:var(--soft);margin:3px 0 8px}
+.why{margin:0 0 8px;padding:0;list-style:none}.why li{padding-left:22px;position:relative}
+.why li::before{content:"";position:absolute;left:2px;top:.45em;width:11px;height:6px;border:solid var(--blue);border-width:0 0 2px 2px;transform:rotate(-45deg)}
+.why li.c::before{border:0;width:8px;height:8px;border-radius:50%;background:var(--hot);transform:none;left:4px;top:.5em}
+.job details{color:var(--soft);font-size:15px}.job summary{cursor:pointer;min-height:32px;color:var(--blue);font-weight:600}
+.parts{display:grid;gap:5px;max-width:420px;margin:6px 0 10px}.parts div{display:grid;grid-template-columns:90px 1fr 42px;gap:10px;align-items:center}
+.parts i{display:block;height:8px;border-radius:4px;background:var(--panel);overflow:hidden}.parts i b{display:block;height:100%;background:var(--blue)}
+.act{display:flex;flex-direction:column;gap:8px;align-items:stretch}
+.act select{min-height:44px;border:1px solid var(--line);border-radius:6px;background:var(--bg);padding:0 10px}
+@media(max-width:680px){.job{grid-template-columns:60px minmax(0,1fr);gap:4px 12px}.sc{font-size:26px}.act{grid-column:2;flex-direction:row;flex-wrap:wrap}}
+.empty{padding:40px 0;max-width:46ch}.empty h2{font-size:24px;margin-bottom:8px}
+.watch{display:flex;flex-wrap:wrap;gap:4px 14px;align-items:center;border-top:1px solid var(--line);padding:8px 0}.watch span{flex:1 1 260px}.watch strong{color:var(--hot)}
+</style>
+<main class="w">
+ <section id="v-search" aria-live="polite">
+  <div class="read" id="read"></div>
+  <div class="tools"><h2 id="count">Loading jobs…</h2><label><input type="checkbox" id="cit"> Hide citizen-only jobs</label><button class="btn" id="keep">Keep this search</button><button class="btn" id="live" hidden>Check Indeed now</button></div>
+  <p class="note" id="msg"></p><div id="list"></div>
+  <button class="btn" id="more" hidden>Show more</button>
+ </section>
+ <section id="v-saved" hidden>
+  <div class="tools"><h2>Your jobs</h2></div><div id="saved"></div>
+  <div class="tools" style="margin-top:34px"><h2>Your searches</h2></div><div id="watches"></div>
+ </section>
+ <p class="note" id="foot" style="margin-top:34px"></p>
+</main>
+<style>
+dialog{border:0;border-radius:12px;padding:26px;width:min(420px,calc(100vw - 32px));background:var(--bg);color:var(--ink)}dialog::backdrop{background:#070f26b3}
+dialog h2{font-size:24px;margin-bottom:12px}dialog label{display:block;margin:12px 0 4px;font-weight:600}dialog input{width:100%;min-height:46px;border:1px solid var(--line);border-radius:6px;padding:0 12px;background:var(--bg)}
+.err{color:var(--hot);min-height:24px;margin:8px 0}.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+</style>
+<dialog id="dlg" aria-labelledby="dlg-t"><form id="auth"><h2 id="dlg-t">Sign in</h2><label for="em">Email</label><input id="em" type="email" autocomplete="username" required><label for="pw">Password</label><input id="pw" type="password" autocomplete="current-password" minlength="10" maxlength="72" required><p class="err" id="err" role="alert"></p><div class="row"><button class="btn hot" id="auth-go">Sign in</button><button type="button" class="btn" id="cancel">Cancel</button><button type="button" class="link" id="swap">Create an account</button></div></form></dialog>
+<!--backend--><script src="server.js"></script><!--/backend-->
+<script src="app.js"></script>
+</body></html>

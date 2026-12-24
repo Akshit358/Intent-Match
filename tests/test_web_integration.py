@@ -1,0 +1,102 @@
+"""Accounts, search and saved jobs against a real PostgreSQL + pgvector + Redis.
+
+Skipped unless TEST_DATABASE_URL is set (CI sets it).
+"""
+
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import os
+
+import numpy as np
+import pytest
+from starlette.testclient import TestClient
+
+DB = os.getenv("TEST_DATABASE_URL")
+pytestmark = pytest.mark.skipif(not DB, reason="TEST_DATABASE_URL not set")
+
+ADS = [
+    {"source": "t", "source_id": "1", "title": "Graduate Python Developer", "company": "Solar Co", "location": "Melbourne VIC", "description": "Renewable energy. Hybrid role."},
+    {"source": "t", "source_id": "2", "title": "Software Engineer", "company": "Def Co", "location": "Melbourne VIC", "description": "Must be Australian citizens. Python."},
+]
+
+
+class FakeEmbeddings:
+    """Bag of hashed words: deterministic and needs no model download."""
+
+    async def embed_text(self, text: str) -> list[float]:
+        v = np.full(384, 1e-3)
+        for w in text.lower().replace(".", " ").replace(",", " ").split():
+            v[int(hashlib.md5(w.encode()).hexdigest(), 16) % 384] += 1
+        return (v / np.linalg.norm(v)).tolist()
+
+    async def embed_batch(self, texts: list[str]) -> list[list[float]]:
+        return [await self.embed_text(t) for t in texts]
+
+
+@pytest.fixture()
+def client(monkeypatch):
+    monkeypatch.setenv("DATABASE_URL", DB)
+    from app.core.config import get_settings
+    from app.core.limiter import limiter
+    from app.infrastructure.database import Base, create_engine, create_session_factory
+    from app.main import _init_schema, create_app
+    from app.services.job_feed import upsert
+    from app.services.search_service import SearchService
+
+    get_settings.cache_clear()
+    limiter.enabled = False
+
+    async def reset() -> None:
+        engine = create_engine(DB)
+        await _init_schema(engine, create_session_factory(engine))
+        async with engine.begin() as c:
+            for t in reversed(Base.metadata.sorted_tables):
+                await c.execute(t.delete())
+        async with create_session_factory(engine)() as s:
+            assert await upsert(s, FakeEmbeddings(), ADS) == 2
+            assert await upsert(s, FakeEmbeddings(), ADS) == 2  # again: updates, no duplicates
+        await engine.dispose()
+
+    asyncio.run(reset())
+    with TestClient(create_app()) as c:
+        c.app.state.search_service = SearchService(FakeEmbeddings())
+        yield c
+    limiter.enabled = True
+    get_settings.cache_clear()
+
+
+def sign_up(c: TestClient, email: str) -> dict[str, str]:
+    r = c.post("/api/v1/auth/register", json={"email": email, "password": "correct horse"})
+    assert r.status_code == 201
+    return {"Authorization": "Bearer " + r.json()["access_token"]}
+
+
+def test_search_and_import_twice(client) -> None:
+    assert client.get("/api/v1/stats").json()["jobs"] == 2
+    r = client.post("/api/v1/search", json={"query": "graduate Python, renewable energy, Melbourne"}).json()
+    assert r["results"][0]["job"]["company"] == "Solar Co"
+    r = client.post("/api/v1/search", json={"query": "Python", "hide_citizens_only": True}).json()
+    assert [h["job"]["company"] for h in r["results"]] == ["Solar Co"]
+
+
+def test_accounts(client) -> None:
+    sign_up(client, "a@example.com")
+    creds = {"email": "a@example.com", "password": "correct horse"}
+    assert client.post("/api/v1/auth/register", json=creds).status_code == 409
+    assert client.post("/api/v1/auth/login", json=creds).status_code == 200
+    assert client.post("/api/v1/auth/login", json={**creds, "password": "wrong password"}).status_code == 401
+    assert client.get("/api/v1/saved").status_code == 401
+    assert client.get("/api/v1/saved", headers={"Authorization": "Bearer nope"}).status_code == 401
+
+
+def test_people_only_see_their_own_things(client) -> None:
+    a, b = sign_up(client, "a@example.com"), sign_up(client, "b@example.com")
+    job = client.post("/api/v1/search", json={"query": "Python"}).json()["results"][0]["job"]["id"]
+    assert client.put(f"/api/v1/saved/{job}", json={"status": "applied"}, headers=a).status_code == 204
+    assert client.get("/api/v1/saved", headers=a).json()[0]["status"] == "applied"
+    assert client.get("/api/v1/saved", headers=b).json() == []
+    s = client.post("/api/v1/searches", json={"query": "Python"}, headers=a).json()["id"]
+    assert client.delete(f"/api/v1/searches/{s}", headers=b).status_code == 404
+    assert client.get("/api/v1/searches", headers=a).json()[0]["new_count"] == 0

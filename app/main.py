@@ -4,27 +4,32 @@ from __future__ import annotations
 
 import logging
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import Any, AsyncIterator
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
 from redis.asyncio import Redis
 from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
-from app.api.endpoints import health, matching
+from app.api.endpoints import health, matching, web
 from app.core.config import get_settings
 from app.core.limiter import limiter
 from app.core.logging_config import configure_logging
 from app.infrastructure.database import Base, create_engine, create_session_factory
+from app.infrastructure.models import user as _user_models  # noqa: F401  (registers tables)
 from app.services.cache_service import CacheService
 from app.services.embedding_service import EmbeddingService
 from app.services.intent_extraction_service import IntentExtractionService
 from app.services.matching_service import MatchingService
+from app.services.search_service import SearchService
 
 logger = logging.getLogger(__name__)
+FRONTEND = Path(__file__).resolve().parent.parent / "frontend"
 
 
 async def _init_schema(engine: AsyncEngine, session_factory: async_sessionmaker[AsyncSession]) -> None:
@@ -71,6 +76,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.cache_service = cache_service
     app.state.intent_service = intent_service
     app.state.matching_service = matching_service
+    app.state.search_service = SearchService(embedding_service)
 
     logger.info("IntentMatch startup complete", extra={"env": settings.app_env})
 
@@ -101,10 +107,14 @@ def create_app() -> FastAPI:
 
     app.include_router(health.router)
     app.include_router(matching.router, prefix=settings.api_v1_prefix)
+    app.include_router(web.router, prefix=settings.api_v1_prefix)
 
-    @app.get("/")
-    async def root() -> dict[str, Any]:
+    @app.get("/service")
+    async def service() -> dict[str, Any]:
         return {"service": settings.app_name, "docs": "/docs", "health": "/health"}
+
+    if FRONTEND.is_dir():
+        app.mount("/", StaticFiles(directory=FRONTEND, html=True), name="website")
 
     return app
 

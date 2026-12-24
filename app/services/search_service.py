@@ -1,0 +1,94 @@
+"""Search: understand the request, fetch by meaning, re-rank, explain."""
+
+from __future__ import annotations
+
+import re
+from datetime import datetime
+from typing import Optional
+
+from sqlalchemy import and_, or_, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.domain import text_analysis as ta
+from app.infrastructure.models.job import Job
+from app.schemas.web import JobOut, SearchHit, SearchOut
+from app.services.embedding_service import EmbeddingService
+
+CANDIDATES = 300
+
+
+def split(value: str) -> list[str]:
+    return [v for v in value.split(",") if v]
+
+
+def snippet(description: str, limit: int = 260) -> str:
+    """First paragraph that talks about the work, not the heading or the office dog."""
+
+    paragraphs = [" ".join(p.split()) for p in re.split(r"\n\s*\n", description)]
+    useful = [p for p in paragraphs if len(p) > 90]
+    pick = next((p for p in useful if re.search(r"\b(you|role|build|develop)", p, re.I)), None)
+    text = pick or (useful[0] if useful else " ".join(description.split()))
+    return text if len(text) <= limit else text[:limit].rsplit(" ", 1)[0] + "…"
+
+
+def to_out(job: Job) -> JobOut:
+    return JobOut(
+        id=job.id,
+        title=job.title,
+        company=job.company,
+        location=job.location,
+        city=job.city,
+        mode=job.remote_policy,
+        level=job.level,
+        tech=split(job.tech_stack),
+        industries=split(job.industries),
+        citizens_only=job.citizens_only,
+        posted=job.posted_on,
+        salary=job.salary,
+        url=job.url,
+        source=job.source,
+        snippet=snippet(job.description),
+    )
+
+
+class SearchService:
+    def __init__(self, embeddings: EmbeddingService) -> None:
+        self._embeddings = embeddings
+
+    async def search(
+        self,
+        session: AsyncSession,
+        query: str,
+        *,
+        hide_citizens_only: bool = False,
+        limit: int = 20,
+        added_after: Optional[datetime] = None,
+    ) -> SearchOut:
+        want = ta.parse_query(query)
+        want["hide_citizens_only"] = want["hide_citizens_only"] or hide_citizens_only
+
+        vector = await self._embeddings.embed_text(query)
+        distance = Job.embedding.cosine_distance(vector)
+        clauses = []
+        if want["cities"]:
+            clauses.append(or_(Job.city.in_(want["cities"]), Job.remote_policy == "remote"))
+        if want["hide_citizens_only"]:
+            clauses.append(Job.citizens_only.is_(False))
+        if want["avoid_levels"]:
+            clauses.append(Job.level.not_in(want["avoid_levels"]))
+        if added_after is not None:
+            clauses.append(Job.created_at > added_after)
+        stmt = select(Job, distance).order_by(distance).limit(CANDIDATES)
+        if clauses:
+            stmt = stmt.where(and_(*clauses))
+
+        hits: list[SearchHit] = []
+        for job, dist in (await session.execute(stmt)).all():
+            out = to_out(job)
+            facts = out.model_dump()
+            if ta.is_excluded(facts, want):
+                continue
+            scored = ta.score_job(facts, want, 1.0 - float(dist))
+            hits.append(SearchHit(job=out, **scored, **ta.explain(facts, want, scored["parts"])))
+        hits.sort(key=lambda h: h.score, reverse=True)
+        return SearchOut(understood=want, total=len(hits), results=hits[:limit])

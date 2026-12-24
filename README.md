@@ -152,63 +152,49 @@ flowchart LR
 
 ---
 
+## The website
+
+Open `/` on the running server. You can search in plain English, see why each job fits, sign up, save jobs, track applications (saved, applied, interview, offer, rejected) and keep searches that count new matches.
+
+| Path | What it does |
+| --- | --- |
+| `frontend/` | The screens. `app.js` draws them, `server.js` talks to the API |
+| `app/domain/text_analysis.py` | Rules for reading requests and ads, ranking and reasons |
+| `app/services/search_service.py` | pgvector search, then re-ranking |
+| `app/services/job_feed.py` | Imports ads from Adzuna or a JSON file |
+| `app/api/endpoints/web.py` | Accounts, search, saved jobs, saved searches |
+| `demo/` + `scripts/build_demo.py` | A version that runs fully in the browser, using rules generated from the Python code |
+
+### How ranking works
+
+The score is a weighted average of only the things the person asked for: meaning 40, skills 20, level 20, industry 12, work mode 8. Wrong city, avoided industries and (optionally) citizen-only jobs are removed first.
+
 ## Setup & Run
-
-### Prerequisites
-
-- Python **3.11+**
-- **Docker** + **Docker Compose** (recommended for Postgres/pgvector/Redis)
-
-### Environment
-
-Copy `.env.example` to `.env` and adjust secrets and URLs.
-
-### Local (Docker for data stores)
 
 ```bash
 cp .env.example .env
-docker compose up -d db redis
-export DATABASE_URL="postgresql+asyncpg://intentmatch:intentmatch@localhost:5432/intentmatch"
-export REDIS_URL="redis://localhost:6379/0"
-python -m venv .venv
-source .venv/bin/activate  # Windows: .venv\Scripts\activate
-pip install -r requirements.txt
-# Optional: run Alembic migrations (see comments in app/infrastructure/database.py)
-uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
-```
-
-**Full stack (API + Postgres/pgvector + Redis in Docker)** — the `Dockerfile` targets **Python 3.11**; ensure `docker compose` can read `.env` (copy from `.env.example` first):
-
-```bash
 docker compose up --build -d
-# First request may download the embedding model to the image filesystem/cache.
-python scripts/seed_sample_jobs.py
+docker compose exec api python -m scripts.seed_sample_jobs      # four made-up jobs, or:
+docker compose exec api python -m scripts.import_jobs --adzuna "software engineer" --where Melbourne --pages 2
 ```
 
-### Seed sample jobs
+Then open `http://localhost:8000`. API docs are at `/docs`. Adzuna needs a free key in `.env`.
 
-With Postgres reachable at `DATABASE_URL` (host or container port **5432**):
-
-```bash
-python scripts/seed_sample_jobs.py
-```
-
-### API docs
-
-- Swagger UI: `http://localhost:8000/docs`
-- Health: `GET /health`
-
----
+To run without Docker, start PostgreSQL 16 with pgvector and Redis, put `model.onnx` and `tokenizer.json` for all-MiniLM-L6-v2 in a folder, set `EMBEDDING_ONNX_DIR` to it, then run `uvicorn app.main:app`.
 
 ## Testing
 
 ```bash
-pytest tests/ -v --tb=short
+pytest                                                   # rules, feed, services
+TEST_DATABASE_URL=postgresql+asyncpg://... pytest        # also accounts, search and saved jobs on a real database
 ```
 
-The suite includes **19** cases covering **intent extraction**, **embedding math**, **matching**, **heap ranking**, **Redis cache keys**, **schemas**, and **API** behaviour (including validation errors). Startup against real Postgres is not required for the default tests (DB access is mocked or bypassed).
+The second form deletes everything in the database it is given, so use a separate one.
 
----
+## Known limits
+
+- Level, work mode and citizenship are read from the ad with rules, so some ads will be read wrongly.
+- Tables are created at startup. Add Alembic migrations before changing them on a live database.
 
 ## Deployment
 

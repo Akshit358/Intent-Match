@@ -1,0 +1,152 @@
+// The screens. Knows nothing about where data comes from: see server.js.
+{
+  const $ = (id) => document.getElementById(id);
+  const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+  const link = (u) => (/^https:\/\//.test(u || "") ? u : "");
+  const cap = (s) => s[0].toUpperCase() + s.slice(1);
+  const EXAMPLES = [
+    "Junior full stack developer, React and TypeScript, avoid finance, I'm on a visa",
+    "Fully remote backend job using Go or Java",
+    "I want to write code that helps the environment",
+  ];
+  const STATUS = ["saved", "applied", "interview", "offer", "rejected"];
+  const PART = { meaning: "Meaning", skills: "Skills", level: "Level", industry: "Industry", mode: "Work mode" };
+  let results = [], shown = 10, saved = new Map(), lastQuery = "", turn = 0;
+
+  const say = (t) => { $("msg").textContent = t || ""; };
+
+  function chips(u) {
+    const yes = [...u.levels.map(cap), ...u.tech, ...u.cities, ...(u.mode ? [cap(u.mode)] : []), ...u.industries.map((i) => cap(i))];
+    const no = [...u.avoid_industries, ...u.avoid_tech, ...u.avoid_levels, ...(u.hide_citizens_only ? ["citizen-only jobs"] : [])];
+    $("read").innerHTML = yes.map((c) => `<span class="chip">${esc(c)}</span>`).join("") + no.map((c) => `<span class="chip no">No ${esc(c)}</span>`).join("")
+      || `<span class="note">No specific skills, city or level found, so this is ranked by meaning alone.</span>`;
+  }
+  const when = (d) => (d ? "posted " + new Date(d + "T00:00").toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric" }) : "");
+  const title = (j) => (link(j.url) ? `<a href="${esc(j.url)}" target="_blank" rel="noopener">${esc(j.title)}</a>` : esc(j.title));
+  const facts = (j) => [j.company, j.location, j.mode !== "unstated" && j.location.toLowerCase() !== j.mode ? j.mode : "", j.salary, when(j.posted)].filter(Boolean).map(esc).join(" · ");
+
+  function card(h) {
+    const j = h.job, on = saved.has(j.id);
+    return `<article class="job" data-id="${esc(j.id)}"><div class="sc">${Math.round(h.score * 100)}<small>out of 100</small></div>
+<div><h3>${title(j)}</h3><p class="who">${facts(j)}</p>
+<ul class="why">${h.good.map((g) => `<li>${esc(cap(g))}</li>`).join("")}${h.check.map((g) => `<li class="c">${esc(cap(g))}</li>`).join("")}</ul>
+<details><summary>More about this job</summary><p>${esc(j.snippet)}</p>${j.tech.length ? `<p>Mentions: ${esc(j.tech.join(", "))}</p>` : ""}
+<div class="parts">${Object.entries(h.parts).map(([k, v]) => `<div><span>${PART[k]}</span><i><b style="width:${Math.round(v * 100)}%"></b></i><span>${Math.round(v * 100)}</span></div>`).join("")}</div></details></div>
+<div class="act"><button class="btn" data-save aria-pressed="${on}">${on ? "Saved" : "Save"}</button></div></article>`;
+  }
+  function draw() {
+    $("list").innerHTML = results.slice(0, shown).map(card).join("");
+    $("more").hidden = results.length <= shown;
+  }
+
+  async function search(live) {
+    const q = $("q").value.trim();
+    if (q.length < 3) return say("Type a few words about the job you want.");
+    const mine = ++turn;
+    lastQuery = q; shown = 10; say("");
+    $("count").textContent = live ? "Asking Indeed…" : "Searching…"; $("go").disabled = true;
+    try {
+      const r = await Backend.search(q, $("cit").checked, live);
+      if (mine !== turn) return;
+      results = r.results; chips(r.understood);
+      $("count").textContent = r.total === 1 ? "1 job fits" : `${r.total} jobs fit`;
+      if (r.note) say(r.note);
+      if (!r.total) say("Nothing fits all of that. Try removing the city or something you're avoiding.");
+      draw();
+    } catch (e) { if (mine === turn) { $("count").textContent = "Search didn't work"; say(e.message); } }
+    finally { if (mine === turn) $("go").disabled = false; }
+  }
+
+  // Runs `fn` now if signed in, otherwise after signing in.
+  let after = null;
+  const needUser = (fn) => { if (Backend.user()) return fn(); after = fn; openAuth(); };
+  async function loadSaved() {
+    saved = new Map();
+    if (Backend.user()) for (const s of await Backend.saved()) saved.set(s.job.id, s);
+    $("saved-n").textContent = saved.size || "";
+  }
+  async function guard(fn) { try { await fn(); } catch (e) { if (e.status === 401) { account(); needUser(fn); } else say(e.message); } }
+
+  $("list").onclick = (e) => {
+    const b = e.target.closest("[data-save]"); if (!b) return;
+    const h = results.find((r) => r.job.id === b.closest(".job").dataset.id);
+    needUser(() => guard(async () => {
+      if (saved.has(h.job.id)) { await Backend.unsave(h.job.id); saved.delete(h.job.id); }
+      else { await Backend.save(h.job, "saved"); saved.set(h.job.id, { job: h.job, status: "saved" }); }
+      const on = saved.has(h.job.id), now = $("list").querySelector(`[data-id="${CSS.escape(h.job.id)}"] [data-save]`);
+      if (now) { now.setAttribute("aria-pressed", on); now.textContent = on ? "Saved" : "Save"; }
+      $("saved-n").textContent = saved.size || "";
+    }));
+  };
+
+  async function drawSaved() {
+    if (!Backend.user()) {
+      $("saved").innerHTML = `<div class="empty"><h2>Sign in to keep jobs</h2><p>Save jobs and track which ones you've applied for.</p><button class="btn hot" data-in>Sign in</button></div>`;
+      $("watches").innerHTML = ""; return;
+    }
+    await loadSaved();
+    $("saved").innerHTML = [...saved.values()].map(({ job: j, status }) => `<article class="job" data-id="${esc(j.id)}" style="grid-template-columns:minmax(0,1fr) auto"><div><h3>${title(j)}</h3><p class="who">${facts(j)}</p></div><div class="act" style="grid-column:auto"><select aria-label="Progress for ${esc(j.title)}">${STATUS.map((s) => `<option value="${s}"${s === status ? " selected" : ""}>${cap(s)}</option>`).join("")}</select><button class="btn" data-drop>Remove</button></div></article>`).join("")
+      || `<div class="empty"><h2>No saved jobs yet</h2><p>Press Save on any result and it will show up here.</p></div>`;
+    const ws = await Backend.searches();
+    $("watches").innerHTML = ws.map((w) => `<div class="watch" data-id="${esc(w.id)}"><span>${esc(w.query)}</span>${w.new_count ? `<strong>${w.new_count} new</strong>` : `<span class="note" style="flex:none">nothing new</span>`}<button class="link" data-run>Search again</button><button class="link" data-del>Remove</button></div>`).join("")
+      || `<p class="note">Press "Keep this search" on the search page to see how many new jobs turn up.</p>`;
+    $("watches")._rows = ws;
+  }
+  $("saved").onchange = (e) => { const s = saved.get(e.target.closest(".job").dataset.id); guard(async () => { await Backend.save(s.job, e.target.value); s.status = e.target.value; }); };
+  $("saved").onclick = (e) => {
+    if (e.target.closest("[data-in]")) return needUser(() => guard(drawSaved));
+    if (e.target.closest("[data-drop]")) guard(async () => { await Backend.unsave(e.target.closest(".job").dataset.id); await drawSaved(); });
+  };
+  $("watches").onclick = (e) => {
+    const row = e.target.closest(".watch"); if (!row) return;
+    const w = $("watches")._rows.find((x) => String(x.id) === row.dataset.id);
+    if (e.target.closest("[data-del]")) guard(async () => { await Backend.dropSearch(w.id); await drawSaved(); });
+    if (e.target.closest("[data-run]")) guard(async () => { await Backend.seenSearch(w.id); $("q").value = w.query; view("search"); search(); });
+  };
+
+  function view(v) {
+    $("v-search").hidden = $("hero").hidden = v !== "search"; $("v-saved").hidden = v !== "saved";
+    for (const n of ["search", "saved"]) $("nav-" + n).toggleAttribute("aria-current", false), n === v && $("nav-" + n).setAttribute("aria-current", "page");
+    if (v === "saved") guard(drawSaved); else draw();
+  }
+  $("nav-search").onclick = () => view("search"); $("nav-saved").onclick = () => view("saved");
+
+  function account() {
+    const u = Backend.user();
+    $("account").hidden = !Backend.accounts && !u;
+    $("account").textContent = u ? (Backend.accounts ? "Sign out" : u.name) : "Sign in";
+    $("account").disabled = !Backend.accounts;
+  }
+  let creating = false;
+  function mode(c) { creating = c; $("dlg-t").textContent = $("auth-go").textContent = c ? "Create an account" : "Sign in"; $("swap").textContent = c ? "I already have an account" : "Create an account"; $("pw").autocomplete = c ? "new-password" : "current-password"; $("err").textContent = c ? "Use at least 10 characters." : ""; }
+  function openAuth() { mode(false); $("dlg").showModal(); }
+  $("swap").onclick = () => mode(!creating); $("cancel").onclick = () => $("dlg").close();
+  $("dlg").addEventListener("close", () => { $("pw").value = ""; });
+  $("auth").onsubmit = async (e) => {
+    e.preventDefault(); $("auth-go").disabled = true;
+    try {
+      await Backend[creating ? "register" : "login"]($("em").value, $("pw").value);
+      $("dlg").close(); account(); await loadSaved(); draw();
+      const fn = after; after = null; if (fn) fn();
+    } catch (x) { $("err").textContent = x.message; } finally { $("auth-go").disabled = false; }
+  };
+  $("account").onclick = async () => { if (!Backend.user()) { after = null; return openAuth(); } await Backend.logout(); await loadSaved(); account(); view("search"); };
+
+  $("eg").innerHTML = EXAMPLES.map((x) => `<button type="button">${esc(x)}</button>`).join("");
+  $("eg").onclick = (e) => { const b = e.target.closest("button"); if (b) { $("q").value = b.textContent; search(); } };
+  $("form").onsubmit = (e) => { e.preventDefault(); search(); };
+  $("q").onkeydown = (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); search(); } };
+  $("cit").onchange = () => search();
+  $("more").onclick = () => { shown += 10; draw(); };
+  $("live").onclick = () => search(true);
+  $("keep").onclick = () => needUser(() => guard(async () => { await Backend.keepSearch(lastQuery); say("Kept. You'll find it under Saved jobs, with a count of new matches."); }));
+
+  (async () => {
+    account();
+    try {
+      $("foot").textContent = await Backend.start({ onReady: () => search(), onLive: () => { $("live").hidden = false; }, onUser: async () => { account(); await loadSaved(); draw(); } });
+      account(); await loadSaved();
+    } catch (e) { say(e.message); }
+    search();
+  })();
+}

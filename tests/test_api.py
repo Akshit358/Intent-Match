@@ -36,7 +36,7 @@ def test_health_ok() -> None:
 
 def test_root_payload() -> None:
     with app_client() as client:
-        res = client.get("/")
+        res = client.get("/service")
     assert res.status_code == 200
     assert "IntentMatch" in res.json().get("service", "")
 

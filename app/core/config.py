@@ -3,7 +3,7 @@
 from functools import lru_cache
 from typing import Literal, Optional
 
-from pydantic import Field, field_validator
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -39,6 +39,20 @@ class Settings(BaseSettings):
     embedding_device: Literal["cpu", "cuda"] = "cpu"
     embedding_cache_max_entries: int = 2048
 
+    embedding_onnx_dir: Optional[str] = Field(
+        default=None,
+        description="Folder with model.onnx + tokenizer.json. Set it to skip PyTorch entirely.",
+    )
+
+    jwt_secret: str = Field(
+        default="dev-only-change-me-dev-only-change-me",
+        description="Signs login tokens. Must be changed in production.",
+    )
+    jwt_ttl_minutes: int = 60 * 24 * 7
+
+    adzuna_app_id: Optional[str] = None
+    adzuna_app_key: Optional[str] = None
+
     intent_tech_lexicon_path: Optional[str] = None
     intent_industry_lexicon_path: Optional[str] = None
 
@@ -46,6 +60,14 @@ class Settings(BaseSettings):
     @classmethod
     def normalize_log_level(cls, v: str) -> str:
         return v.upper()
+
+    @model_validator(mode="after")
+    def require_real_secret_in_production(self) -> "Settings":
+        if self.app_env == "production" and (
+            self.jwt_secret.startswith("dev-only") or len(self.jwt_secret) < 32
+        ):
+            raise ValueError("Set JWT_SECRET (32+ characters) before running in production")
+        return self
 
     @property
     def cors_origin_list(self) -> list[str]:

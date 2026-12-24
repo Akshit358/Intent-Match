@@ -1,0 +1,190 @@
+"""Everything the website calls: accounts, search, saved jobs, saved searches."""
+
+from __future__ import annotations
+
+import uuid
+from datetime import datetime, timezone
+from typing import Annotated, Any, Optional
+
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from sqlalchemy import delete, func, select
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.api.deps import get_app_settings, get_db
+from app.core.config import Settings
+from app.core.limiter import limiter
+from app.infrastructure.models.job import Job
+from app.infrastructure.models.user import SavedJob, SavedSearch, User
+from app.schemas.web import (
+    Credentials,
+    SavedOut,
+    SavedSearchIn,
+    SavedSearchOut,
+    SearchIn,
+    SearchOut,
+    StatusIn,
+    Token,
+)
+from app.services import auth_service as auth
+from app.services.search_service import SearchService, to_out
+
+router = APIRouter()
+bearer = HTTPBearer(auto_error=False)
+
+Db = Annotated[AsyncSession, Depends(get_db)]
+Conf = Annotated[Settings, Depends(get_app_settings)]
+
+
+async def current_user(
+    db: Db,
+    settings: Conf,
+    creds: Annotated[Optional[HTTPAuthorizationCredentials], Depends(bearer)],
+) -> User:
+    user_id = auth.read_token(creds.credentials, settings) if creds else None
+    user = await db.get(User, user_id) if user_id else None
+    if user is None:
+        raise HTTPException(401, "Please sign in")
+    return user
+
+
+Me = Annotated[User, Depends(current_user)]
+
+
+def get_search(request: Request) -> SearchService:
+    return request.app.state.search_service
+
+
+Search = Annotated[SearchService, Depends(get_search)]
+
+
+# ---- accounts -------------------------------------------------------------
+
+
+@router.post("/auth/register", response_model=Token, status_code=201, tags=["accounts"])
+@limiter.limit("5/minute")
+async def register(request: Request, body: Credentials, db: Db, settings: Conf) -> Token:
+    user = User(email=body.email.lower(), password_hash=auth.hash_password(body.password))
+    db.add(user)
+    try:
+        await db.commit()
+    except IntegrityError:
+        await db.rollback()
+        raise HTTPException(409, "That email already has an account") from None
+    return Token(access_token=auth.create_token(user.id, settings), email=user.email)
+
+
+@router.post("/auth/login", response_model=Token, tags=["accounts"])
+@limiter.limit("10/minute")
+async def login(request: Request, body: Credentials, db: Db, settings: Conf) -> Token:
+    user = await db.scalar(select(User).where(User.email == body.email.lower()))
+    if not auth.verify_password(body.password, user.password_hash if user else None):
+        raise HTTPException(401, "Wrong email or password")
+    assert user is not None
+    return Token(access_token=auth.create_token(user.id, settings), email=user.email)
+
+
+@router.get("/me", tags=["accounts"])
+async def me(user: Me) -> dict[str, str]:
+    return {"email": user.email}
+
+
+# ---- search ---------------------------------------------------------------
+
+
+@router.get("/stats", tags=["search"])
+async def stats(db: Db) -> dict[str, Any]:
+    count, newest = (await db.execute(select(func.count(Job.id), func.max(Job.created_at)))).one()
+    return {"jobs": count, "updated": newest}
+
+
+@router.post("/search", response_model=SearchOut, tags=["search"])
+@limiter.limit("30/minute")
+async def search(request: Request, body: SearchIn, db: Db, service: Search) -> SearchOut:
+    return await service.search(
+        db, body.query, hide_citizens_only=body.hide_citizens_only, limit=body.limit
+    )
+
+
+# ---- saved jobs -----------------------------------------------------------
+
+
+@router.get("/saved", response_model=list[SavedOut], tags=["saved"])
+async def list_saved(user: Me, db: Db) -> list[SavedOut]:
+    rows = await db.scalars(
+        select(SavedJob).where(SavedJob.user_id == user.id).order_by(SavedJob.updated_at.desc())
+    )
+    return [SavedOut(job=to_out(r.job), status=r.status) for r in rows]
+
+
+@router.put("/saved/{job_id}", status_code=204, tags=["saved"])
+async def save(job_id: uuid.UUID, body: StatusIn, user: Me, db: Db) -> Response:
+    if await db.get(Job, job_id) is None:
+        raise HTTPException(404, "Job not found")
+    stmt = insert(SavedJob).values(user_id=user.id, job_id=job_id, status=body.status)
+    await db.execute(
+        stmt.on_conflict_do_update(
+            index_elements=["user_id", "job_id"],
+            set_={"status": body.status, "updated_at": func.now()},
+        )
+    )
+    await db.commit()
+    return Response(status_code=204)
+
+
+@router.delete("/saved/{job_id}", status_code=204, tags=["saved"])
+async def unsave(job_id: uuid.UUID, user: Me, db: Db) -> Response:
+    await db.execute(
+        delete(SavedJob).where(SavedJob.user_id == user.id, SavedJob.job_id == job_id)
+    )
+    await db.commit()
+    return Response(status_code=204)
+
+
+# ---- saved searches -------------------------------------------------------
+
+
+@router.get("/searches", response_model=list[SavedSearchOut], tags=["saved"])
+async def list_searches(user: Me, db: Db, service: Search) -> list[SavedSearchOut]:
+    rows = (await db.scalars(select(SavedSearch).where(SavedSearch.user_id == user.id))).all()
+    out = []
+    for s in rows:
+        found = await service.search(db, s.query, added_after=s.last_checked_at, limit=50)
+        out.append(SavedSearchOut(id=s.id, query=s.query, new_count=found.total))
+    return out
+
+
+@router.post("/searches", status_code=201, response_model=SavedSearchOut, tags=["saved"])
+async def add_search(body: SavedSearchIn, user: Me, db: Db) -> SavedSearchOut:
+    held = await db.scalar(
+        select(func.count()).select_from(SavedSearch).where(SavedSearch.user_id == user.id)
+    )
+    if held >= 20:
+        raise HTTPException(409, "You can keep up to 20 searches")
+    row = SavedSearch(user_id=user.id, query=body.query, last_checked_at=datetime.now(timezone.utc))
+    db.add(row)
+    await db.commit()
+    return SavedSearchOut(id=row.id, query=row.query, new_count=0)
+
+
+async def _own_search(search_id: uuid.UUID, user: User, db: AsyncSession) -> SavedSearch:
+    row = await db.get(SavedSearch, search_id)
+    if row is None or row.user_id != user.id:
+        raise HTTPException(404, "Search not found")
+    return row
+
+
+@router.post("/searches/{search_id}/seen", status_code=204, tags=["saved"])
+async def mark_seen(search_id: uuid.UUID, user: Me, db: Db) -> Response:
+    (await _own_search(search_id, user, db)).last_checked_at = datetime.now(timezone.utc)
+    await db.commit()
+    return Response(status_code=204)
+
+
+@router.delete("/searches/{search_id}", status_code=204, tags=["saved"])
+async def remove_search(search_id: uuid.UUID, user: Me, db: Db) -> Response:
+    await db.delete(await _own_search(search_id, user, db))
+    await db.commit()
+    return Response(status_code=204)

@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from typing import Optional
 
 from pgvector.sqlalchemy import Vector
-from sqlalchemy import DateTime, Integer, String, Text, func
+from sqlalchemy import Boolean, Date, DateTime, Integer, String, Text, UniqueConstraint, func
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -18,6 +18,7 @@ class Job(Base):
     """Job listing with semantic embedding and filterable metadata."""
 
     __tablename__ = "jobs"
+    __table_args__ = (UniqueConstraint("source", "source_id", name="uq_jobs_source"),)
 
     id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
@@ -41,6 +42,19 @@ class Job(Base):
         nullable=False,
         doc="Comma-separated technologies for hybrid keyword matching.",
     )
+    # Where the ad came from, so repeat imports update instead of duplicating.
+    source: Mapped[str] = mapped_column(String(32), nullable=False, default="manual")
+    source_id: Mapped[str] = mapped_column(
+        String(128), nullable=False, default=lambda: uuid.uuid4().hex
+    )
+    url: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    posted_on: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
+    salary: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
+    # Facts read from the ad text at import time (app/domain/text_analysis.py).
+    city: Mapped[Optional[str]] = mapped_column(String(64), nullable=True, index=True)
+    level: Mapped[str] = mapped_column(String(16), nullable=False, default="mid")
+    industries: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    citizens_only: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     embedding: Mapped[list[float]] = mapped_column(Vector(384), nullable=False)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
