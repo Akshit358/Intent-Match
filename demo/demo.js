@@ -20,7 +20,8 @@ const Backend = (() => {
     });
   }
   async function askIndeed(query, w) {
-    const what = [w.levels[0] || "", w.tech.slice(0, 2).join(" "), w.industries[0] || "", "software engineer"].filter(Boolean).join(" ");
+    const role = (query.match(/\b(full[- ]?stack|back[- ]?end|front[- ]?end|data|devops|mobile|machine learning|ai|web) (developer|engineer)\b/i) || ["software engineer"])[0];
+    const what = [w.levels[0] || "", w.tech.slice(0, 2).join(" "), w.industries[0] || "", role].filter(Boolean).join(" ");
     const r = await mcp.callTool("Indeed", "search_jobs", { search: what, location: w.mode === "remote" ? "remote" : w.cities[0] || "Australia", country_code: "AU" });
     const find = (x) => (typeof x === "string" ? (x.includes("**Job Title:**") ? x : "") : x && typeof x === "object" ? Object.values(x).map(find).find(Boolean) || "" : "");
     const text = find(r);

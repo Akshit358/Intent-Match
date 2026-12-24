@@ -17,6 +17,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core.config import get_settings
+from app.domain import text_analysis as ta
 from app.infrastructure.database import Base, create_engine, create_session_factory
 from app.infrastructure.models.job import Job
 from app.services.embedding_service import EmbeddingService
@@ -118,7 +119,11 @@ async def main() -> None:
                 experience_years_max=int(row["experience_years_max"]) if row["experience_years_max"] else None,
                 remote_policy=str(row["remote_policy"]),
                 industry=str(row["industry"]) if row["industry"] else None,
-                tech_stack=str(row["tech_stack"]),
+                tech_stack=",".join(t.strip() for t in str(row["tech_stack"]).split(",")),
+                source="sample",
+                city=ta.job_city(str(row["location"])),
+                level=ta.job_level(str(row["title"]), str(row["description"])),
+                industries=",".join(ta.find_industries(f"{row['industry']} {row['description']}")),
                 embedding=vector,
             )
             session.add(job)
