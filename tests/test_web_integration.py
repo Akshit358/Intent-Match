@@ -100,3 +100,25 @@ def test_people_only_see_their_own_things(client) -> None:
     s = client.post("/api/v1/searches", json={"query": "Python"}, headers=a).json()["id"]
     assert client.delete(f"/api/v1/searches/{s}", headers=b).status_code == 404
     assert client.get("/api/v1/searches", headers=a).json()[0]["new_count"] == 0
+
+
+def test_resume_report_and_kit_are_private_and_deletable(client) -> None:
+    from app.services.resume_service import ResumeService
+    from tests.test_resume_analysis import RESUME
+
+    client.app.state.resume_service = ResumeService(FakeEmbeddings())
+    a, b = sign_up(client, "a@example.com"), sign_up(client, "b@example.com")
+    assert client.get("/api/v1/resume/report", headers=a).json() is None
+    assert client.put("/api/v1/resume", json={"filename": "r.pdf", "text": RESUME}, headers=a).status_code == 204
+    report = client.get("/api/v1/resume/report", headers=a).json()
+    assert len(report["jobs"]) == 2 and report["blocks"][0]["text"] == "Sam Lee"
+    job = report["jobs"][0]["job"]["id"]
+    kit = {"blocks": report["blocks"], "letter": "Hello", "note": "", "ideas": []}
+    assert client.put(f"/api/v1/kits/{job}", json=kit, headers=a).status_code == 204
+    assert client.get(f"/api/v1/kits/{job}", headers=a).json()["letter"] == "Hello"
+    assert client.get(f"/api/v1/kits/{job}", headers=b).json() is None
+    assert client.get("/api/v1/resume/report", headers=b).json() is None
+    assert client.post(f"/api/v1/write/letter/{job}", json={"blocks": report["blocks"]}).status_code == 401
+    assert client.delete("/api/v1/resume", headers=a).status_code == 204
+    assert client.get("/api/v1/resume/report", headers=a).json() is None
+    assert client.get(f"/api/v1/kits/{job}", headers=a).json() is None

@@ -78,3 +78,31 @@ class SavedSearchOut(BaseModel):
     id: uuid.UUID
     query: str
     new_count: int
+
+
+class ResumeIn(BaseModel):
+    filename: str = Field(max_length=200)
+    text: str = Field(min_length=80, max_length=40_000)
+
+
+class Block(BaseModel):
+    id: str = Field(max_length=12)
+    type: Literal["name", "contact", "section", "head", "sub", "bullet", "text"]
+    section: str = Field(max_length=20)
+    text: str = Field(max_length=2000)
+    right: str = Field(default="", max_length=200)
+
+
+class WriteIn(BaseModel):
+    blocks: list[Block] = Field(min_length=1, max_length=250)
+
+
+class LetterIn(WriteIn):
+    note: str = Field(default="", max_length=1000)
+
+
+class KitIn(BaseModel):
+    blocks: list[Block] = Field(max_length=250)
+    letter: str = Field(default="", max_length=8000)
+    note: str = Field(default="", max_length=1000)
+    ideas: list[dict] = Field(default_factory=list, max_length=60)

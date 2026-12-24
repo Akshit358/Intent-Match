@@ -7,9 +7,9 @@ from datetime import date, datetime
 from typing import Optional
 
 from pgvector.sqlalchemy import Vector
-from sqlalchemy import Boolean, Date, DateTime, Integer, String, Text, UniqueConstraint, func
+from sqlalchemy import JSON, Boolean, Date, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint, func
 from sqlalchemy.dialects.postgresql import UUID
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.infrastructure.database import Base
 
@@ -55,6 +55,12 @@ class Job(Base):
     level: Mapped[str] = mapped_column(String(16), nullable=False, default="mid")
     industries: Mapped[str] = mapped_column(Text, nullable=False, default="")
     citizens_only: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    needs: Mapped[list] = mapped_column(
+        JSON, nullable=False, default=list, doc="Skills asked for: [{any: [...], kind: must|do|nice|other}]"
+    )
+    requirements: Mapped[list["JobRequirement"]] = relationship(
+        order_by="JobRequirement.position", cascade="all, delete-orphan", lazy="raise"
+    )
     embedding: Mapped[list[float]] = mapped_column(Vector(384), nullable=False)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
@@ -63,3 +69,15 @@ class Job(Base):
     )
     # HNSW index for cosine similarity is created in `init_db()` (see app/main.py)
     # to avoid dialect edge cases across SQLAlchemy/pgvector versions.
+
+
+class JobRequirement(Base):
+    """One thing an ad asks for, embedded so resume lines can be compared with it."""
+
+    __tablename__ = "job_requirements"
+
+    job_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("jobs.id", ondelete="CASCADE"), primary_key=True)
+    position: Mapped[int] = mapped_column(Integer, primary_key=True)
+    kind: Mapped[str] = mapped_column(String(8), nullable=False)
+    text: Mapped[str] = mapped_column(Text, nullable=False)
+    embedding: Mapped[list[float]] = mapped_column(Vector(384), nullable=False)

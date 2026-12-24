@@ -7,11 +7,13 @@ from datetime import date
 from typing import Any, Iterable, Optional
 
 import httpx
+from sqlalchemy import delete
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.domain import resume_analysis as ra
 from app.domain import text_analysis as ta
-from app.infrastructure.models.job import Job
+from app.infrastructure.models.job import Job, JobRequirement
 from app.services.embedding_service import EmbeddingService
 
 ADZUNA_URL = "https://api.adzuna.com/v1/api/jobs/au/search/{page}"
@@ -45,6 +47,7 @@ def enrich(raw: dict[str, Any]) -> dict[str, Any]:
         "industry": industries[0] if industries else None,
         "tech_stack": ",".join(ta.find_tech(everything)),
         "citizens_only": ta.citizens_only(body),
+        "needs": ra.tech_needs(title, body),
     }
 
 
@@ -59,7 +62,13 @@ async def upsert(session: AsyncSession, embeddings: EmbeddingService, ads: Itera
         row["embedding"] = vec
         stmt = insert(Job).values(**row)
         updates = {k: stmt.excluded[k] for k in row if k not in ("source", "source_id")}
-        await session.execute(stmt.on_conflict_do_update(constraint="uq_jobs_source", set_=updates))
+        job_id = await session.scalar(
+            stmt.on_conflict_do_update(constraint="uq_jobs_source", set_=updates).returning(Job.id)
+        )
+        await session.execute(delete(JobRequirement).where(JobRequirement.job_id == job_id))
+        asks = ra.requirements(row["description"])
+        for i, (ask, v) in enumerate(zip(asks, await embeddings.embed_batch([a["text"] for a in asks]))):
+            session.add(JobRequirement(job_id=job_id, position=i, kind=ask["kind"], text=ask["text"], embedding=v))
     await session.commit()
     return len(rows)
 

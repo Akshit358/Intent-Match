@@ -27,7 +27,8 @@
 
   function card(h) {
     const j = h.job, on = saved.has(j.id);
-    return `<article class="job" data-id="${esc(j.id)}"><div class="sc">${Math.round(h.score * 100)}<small>out of 100</small></div>
+    const fit = App.fits.get(j.id);
+    return `<article class="job" data-id="${esc(j.id)}"><div class="sc">${Math.round(h.score * 100)}<small>${fit === undefined ? "out of 100" : `resume ${Math.round(fit * 100)}`}</small></div>
 <div><h3>${title(j)}</h3><p class="who">${facts(j)}</p>
 <ul class="why">${h.good.map((g) => `<li>${esc(cap(g))}</li>`).join("")}${h.check.map((g) => `<li class="c">${esc(cap(g))}</li>`).join("")}</ul>
 <details><summary>More about this job</summary><p>${esc(j.snippet)}</p>${j.tech.length ? `<p>Mentions: ${esc(j.tech.join(", "))}</p>` : ""}
@@ -65,6 +66,7 @@
     if (Backend.user()) for (const s of await Backend.saved()) saved.set(s.job.id, s);
     $("saved-n").textContent = saved.size || "";
   }
+  window.App = { $, esc, cap, say, needUser, guard: (fn) => guard(fn), title, facts, view: (v) => view(v), loadSaved, fits: new Map(), onResume() {}, resetResume() {} };
   async function guard(fn) { try { await fn(); } catch (e) { if (e.status === 401) { account(); needUser(fn); } else say(e.message); } }
 
   $("list").onclick = (e) => {
@@ -105,11 +107,12 @@
   };
 
   function view(v) {
-    $("v-search").hidden = $("hero").hidden = v !== "search"; $("v-saved").hidden = v !== "saved";
-    for (const n of ["search", "saved"]) $("nav-" + n).toggleAttribute("aria-current", false), n === v && $("nav-" + n).setAttribute("aria-current", "page");
-    if (v === "saved") guard(drawSaved); else draw();
+    for (const n of ["search", "resume", "kit", "saved"]) $("v-" + n).hidden = n !== v;
+    $("hero").hidden = v !== "search"; say("");
+    for (const n of ["search", "resume", "saved"]) { const on = n === v || (n === "resume" && v === "kit"); on ? $("nav-" + n).setAttribute("aria-current", "page") : $("nav-" + n).removeAttribute("aria-current"); }
+    if (v === "saved") guard(drawSaved); if (v === "search") draw(); if (v === "resume") App.onResume();
   }
-  $("nav-search").onclick = () => view("search"); $("nav-saved").onclick = () => view("saved");
+  for (const n of ["search", "resume", "saved"]) $("nav-" + n).onclick = () => view(n);
 
   function account() {
     const u = Backend.user();
@@ -126,11 +129,11 @@
     e.preventDefault(); $("auth-go").disabled = true;
     try {
       await Backend[creating ? "register" : "login"]($("em").value, $("pw").value);
-      $("dlg").close(); account(); await loadSaved(); draw();
+      $("dlg").close(); account(); App.resetResume(); await loadSaved(); draw();
       const fn = after; after = null; if (fn) fn();
     } catch (x) { $("err").textContent = x.message; } finally { $("auth-go").disabled = false; }
   };
-  $("account").onclick = async () => { if (!Backend.user()) { after = null; return openAuth(); } await Backend.logout(); await loadSaved(); account(); view("search"); };
+  $("account").onclick = async () => { if (!Backend.user()) { after = null; return openAuth(); } await Backend.logout(); App.resetResume(); await loadSaved(); account(); view("search"); };
 
   $("eg").innerHTML = EXAMPLES.map((x) => `<button type="button">${esc(x)}</button>`).join("");
   $("eg").onclick = (e) => { const b = e.target.closest("button"); if (b) { $("q").value = b.textContent; search(); } };
@@ -144,7 +147,7 @@
   (async () => {
     account();
     try {
-      $("foot").textContent = await Backend.start({ onReady: () => search(), onLive: () => { $("live").hidden = false; }, onUser: async () => { account(); await loadSaved(); draw(); } });
+      $("foot").textContent = await Backend.start({ onReady: () => search(), onLive: () => { $("live").hidden = false; }, onUser: async () => { account(); App.resetResume(); await loadSaved(); draw(); } });
       account(); await loadSaved();
     } catch (e) { say(e.message); }
     search();

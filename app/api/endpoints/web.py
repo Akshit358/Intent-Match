@@ -12,14 +12,19 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 
 from app.api.deps import get_app_settings, get_db
 from app.core.config import Settings
 from app.core.limiter import limiter
 from app.infrastructure.models.job import Job
-from app.infrastructure.models.user import SavedJob, SavedSearch, User
+from app.infrastructure.models.user import ApplicationKit, Resume, SavedJob, SavedSearch, User
 from app.schemas.web import (
+    Block,
     Credentials,
+    KitIn,
+    LetterIn,
+    ResumeIn,
     SavedOut,
     SavedSearchIn,
     SavedSearchOut,
@@ -27,9 +32,12 @@ from app.schemas.web import (
     SearchOut,
     StatusIn,
     Token,
+    WriteIn,
 )
 from app.services import auth_service as auth
+from app.services.resume_service import ResumeService, job_facts
 from app.services.search_service import SearchService, to_out
+from app.services.writer_service import WriterService, WriterUnavailable
 
 router = APIRouter()
 bearer = HTTPBearer(auto_error=False)
@@ -97,7 +105,7 @@ async def me(user: Me) -> dict[str, str]:
 @router.get("/stats", tags=["search"])
 async def stats(db: Db) -> dict[str, Any]:
     count, newest = (await db.execute(select(func.count(Job.id), func.max(Job.created_at)))).one()
-    return {"jobs": count, "updated": newest}
+    return {"jobs": count, "updated": newest, "writer": bool(get_app_settings().anthropic_api_key)}
 
 
 @router.post("/search", response_model=SearchOut, tags=["search"])
@@ -188,3 +196,79 @@ async def remove_search(search_id: uuid.UUID, user: Me, db: Db) -> Response:
     await db.delete(await _own_search(search_id, user, db))
     await db.commit()
     return Response(status_code=204)
+
+
+# ---- resume ---------------------------------------------------------------
+
+
+@router.put("/resume", status_code=204, tags=["resume"])
+async def put_resume(body: ResumeIn, user: Me, db: Db) -> Response:
+    await db.merge(Resume(user_id=user.id, filename=body.filename, text=body.text))
+    await db.commit()
+    return Response(status_code=204)
+
+
+@router.delete("/resume", status_code=204, tags=["resume"])
+async def delete_resume(user: Me, db: Db) -> Response:
+    """Removes the resume and everything written from it."""
+
+    await db.execute(delete(Resume).where(Resume.user_id == user.id))
+    await db.execute(delete(ApplicationKit).where(ApplicationKit.user_id == user.id))
+    await db.commit()
+    return Response(status_code=204)
+
+
+@router.get("/resume/report", tags=["resume"])
+@limiter.limit("20/minute")
+async def resume_report(request: Request, user: Me, db: Db, level: Optional[str] = None) -> Optional[dict[str, Any]]:
+    row = await db.get(Resume, user.id)
+    if row is None:
+        return None
+    service: ResumeService = request.app.state.resume_service
+    return await service.report(db, row.filename, row.text, level)
+
+
+@router.get("/kits/{job_id}", tags=["resume"])
+async def get_kit(job_id: uuid.UUID, user: Me, db: Db) -> Optional[dict[str, Any]]:
+    row = await db.get(ApplicationKit, (user.id, job_id))
+    return row.content if row else None
+
+
+@router.put("/kits/{job_id}", status_code=204, tags=["resume"])
+async def put_kit(job_id: uuid.UUID, body: KitIn, user: Me, db: Db) -> Response:
+    if await db.get(Job, job_id) is None:
+        raise HTTPException(404, "Job not found")
+    await db.merge(ApplicationKit(user_id=user.id, job_id=job_id, content=body.model_dump()))
+    await db.commit()
+    return Response(status_code=204)
+
+
+async def _job_for_writing(job_id: uuid.UUID, db: AsyncSession) -> dict[str, Any]:
+    job = await db.scalar(select(Job).options(selectinload(Job.requirements)).where(Job.id == job_id))
+    if job is None:
+        raise HTTPException(404, "Job not found")
+    return job_facts(job)
+
+
+def _plain(blocks: list[Block]) -> list[dict[str, Any]]:
+    return [b.model_dump() for b in blocks]
+
+
+@router.post("/write/tailor/{job_id}", tags=["resume"])
+@limiter.limit("6/minute")
+async def write_tailor(request: Request, job_id: uuid.UUID, body: WriteIn, user: Me, db: Db) -> list[dict[str, str]]:
+    writer: WriterService = request.app.state.writer_service
+    try:
+        return await writer.tailor(await _job_for_writing(job_id, db), _plain(body.blocks))
+    except WriterUnavailable as exc:
+        raise HTTPException(503, str(exc)) from None
+
+
+@router.post("/write/letter/{job_id}", tags=["resume"])
+@limiter.limit("6/minute")
+async def write_letter(request: Request, job_id: uuid.UUID, body: LetterIn, user: Me, db: Db) -> dict[str, str]:
+    writer: WriterService = request.app.state.writer_service
+    try:
+        return {"letter": await writer.letter(await _job_for_writing(job_id, db), _plain(body.blocks), body.note)}
+    except WriterUnavailable as exc:
+        raise HTTPException(503, str(exc)) from None

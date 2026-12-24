@@ -26,7 +26,9 @@ from app.services.cache_service import CacheService
 from app.services.embedding_service import EmbeddingService
 from app.services.intent_extraction_service import IntentExtractionService
 from app.services.matching_service import MatchingService
+from app.services.resume_service import ResumeService
 from app.services.search_service import SearchService
+from app.services.writer_service import WriterService
 
 logger = logging.getLogger(__name__)
 FRONTEND = Path(__file__).resolve().parent.parent / "frontend"
@@ -77,6 +79,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.intent_service = intent_service
     app.state.matching_service = matching_service
     app.state.search_service = SearchService(embedding_service)
+    app.state.resume_service = ResumeService(embedding_service)
+    app.state.writer_service = WriterService(settings)
 
     logger.info("IntentMatch startup complete", extra={"env": settings.app_env})
 

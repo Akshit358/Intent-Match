@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
 <title>IntentMatch job search</title>
-<meta name="claude:search" content="A job search for Australian software roles. You describe the job you want in plain English and it ranks real job ads by meaning, skills, level and location, with a reason for each. Save jobs, track applications and keep searches. Dark blue header, white results list.">
+<meta name="claude:search" content="A job search for Australian software roles. You describe the job you want in plain English and it ranks real job ads by meaning, skills, level and location, with a reason for each. Add a resume to see how well it fits each job, what is missing, and get a tailored resume PDF and cover letter. Dark blue header, white results list.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Red+Hat+Display:wght@500;700&family=Red+Hat+Text:wght@400;500;600&display=swap">
 <style>
@@ -36,7 +36,7 @@ button{cursor:pointer}[hidden]{display:none!important}
 </style>
 <header class="top"><div class="w">
  <nav class="bar" aria-label="Main"><b>IntentMatch</b>
-  <button id="nav-search" aria-current="page">Search</button><button id="nav-saved">Saved jobs <span id="saved-n"></span></button><button id="account"></button></nav>
+  <button id="nav-search" aria-current="page">Search</button><button id="nav-resume">My resume</button><button id="nav-saved">Saved jobs <span id="saved-n"></span></button><button id="account"></button></nav>
  <div id="hero"><h1>Describe the job you want</h1>
  <form class="ask" id="form"><textarea id="q" aria-label="Describe the job you want" maxlength="2000">Graduate Python job in Melbourne, some days remote. Renewable energy would be great, no defence.</textarea><button class="btn hot" id="go">Find jobs</button></form>
  <div class="eg" id="eg" aria-label="Examples"></div></div>
@@ -64,16 +64,38 @@ main{padding-block:22px 60px}
 .act{display:flex;flex-direction:column;gap:8px;align-items:stretch}
 .act select{min-height:44px;border:1px solid var(--line);border-radius:6px;background:var(--bg);padding:0 10px}
 @media(max-width:680px){.job{grid-template-columns:60px minmax(0,1fr);gap:4px 12px}.sc{font-size:26px}.act{grid-column:2;flex-direction:row;flex-wrap:wrap}}
+.msg{font-weight:600;color:var(--hot);margin:0 0 10px}.msg:empty{display:none}
+.vh{position:absolute;width:1px;height:1px;opacity:0}.vh:focus-visible+*,label:has(+.vh:focus-visible){outline:3px solid var(--hot);outline-offset:2px}
+a.btn,label.btn{display:inline-flex;align-items:center;text-decoration:none;cursor:pointer}.sel,.in{border:1px solid var(--line);border-radius:6px;background:var(--bg);min-height:44px;padding:8px 12px}.in{width:100%;display:block;margin:4px 0 12px}.tools .sel{margin-right:4px}
+.drop{border:2px dashed var(--line);border-radius:12px;padding:clamp(28px,6vw,64px) 20px;text-align:center}.drop.over{border-color:var(--hot);background:var(--panel)}.drop h2{font-size:clamp(26px,4vw,36px)}.drop p{max-width:52ch;margin:10px auto 18px}
+.paste{margin:16px 0}.paste textarea{width:100%;margin:8px 0;border:1px solid var(--line);border-radius:6px;background:var(--bg);padding:10px}.paste summary,.ck summary{cursor:pointer;color:var(--blue);font-weight:600;min-height:32px}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:28px 44px;margin:18px 0 30px}@media(max-width:760px){.two{grid-template-columns:minmax(0,1fr)}}
+.two h2,main section>h2{font-size:22px;margin-bottom:12px}.big{font-size:52px;color:var(--hot);margin-right:4px}
+.mt{display:block;align-self:center;height:10px;border-radius:5px;background:var(--panel);overflow:hidden}.mt b{display:block;height:100%;background:var(--blue)}
+.ck{display:grid;grid-template-columns:minmax(0,1fr) 90px 48px;gap:2px 12px;align-items:center;padding:10px 0;border-top:1px solid var(--line)}.ck p,.ck details{grid-column:1/-1;margin:2px 0;color:var(--soft);font-size:15px}.ck ul{margin:4px 0;padding-left:20px}
+.gap{display:grid;grid-template-columns:120px minmax(0,1fr) 60px;gap:12px;align-items:center;padding:7px 0}
+.tabs{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}.tabs b{margin-left:4px}
+.wait{display:flex;gap:12px;align-items:center;padding:14px 0;font-weight:500}.wait i{flex:none;width:20px;height:20px;border-radius:50%;border:3px solid var(--line);border-top-color:var(--hot);animation:sp 1s linear infinite}@keyframes sp{to{transform:rotate(1turn)}}
+.kt{font-size:clamp(26px,4vw,36px)!important;margin:4px 0}.kt a{color:inherit}
+.ev{display:grid;grid-template-columns:84px minmax(0,1fr);gap:10px;padding:9px 0;border-top:1px solid var(--line)}.ev p{margin:0}.ev small{display:block;color:var(--soft);font-size:14px;margin-top:3px}.ev>b{font-size:14px;color:var(--soft)}.ev.strong>b{color:var(--blue)}.ev.missing>b{color:var(--hot)}
+@media(min-width:761px){.stick{position:sticky;top:12px;align-self:start;max-height:calc(100vh - 24px);overflow:auto}}
+.idea{padding:12px 0;border-top:1px solid var(--line)}.idea p{margin:0 0 6px}.idea s{color:var(--soft);text-decoration-thickness:1px}.idea.on{opacity:.8}#k-ideas{margin-top:12px}
+.doc{background:#fff;color:#14161c;border:1px solid var(--line);border-radius:6px;padding:clamp(16px,4vw,44px);font:15px/1.45 Arial,Helvetica,sans-serif}.doc div{display:flex;gap:16px;justify-content:space-between}.doc [contenteditable]{flex:1;border-radius:3px;padding:1px 3px}.doc [contenteditable]:hover{background:#eef1f8}.doc .rt{flex:none}
+.d-name{font-size:24px;font-weight:700;color:#1b3f94;text-align:center}.d-contact{text-align:center}.d-section{font-size:17px;font-weight:700;color:#1b3f94;border-bottom:1px solid #1b3f94;margin:14px 0 6px}.d-head{font-weight:700;margin-top:8px}.d-head .rt{font-weight:400}.d-sub{font-style:italic}.d-bullet{padding-left:16px;position:relative}.d-bullet::before{content:"•";position:absolute;left:4px}
+.sheet{margin-bottom:34px}.done{margin-top:34px;padding-top:20px;border-top:1px solid var(--line)}
 .empty{padding:40px 0;max-width:46ch}.empty h2{font-size:24px;margin-bottom:8px}
 .watch{display:flex;flex-wrap:wrap;gap:4px 14px;align-items:center;border-top:1px solid var(--line);padding:8px 0}.watch span{flex:1 1 260px}.watch strong{color:var(--hot)}
 </style>
 <main class="w">
+ <p class="msg" id="msg" role="status"></p>
  <section id="v-search" aria-live="polite">
   <div class="read" id="read"></div>
   <div class="tools"><h2 id="count">Loading jobs…</h2><label><input type="checkbox" id="cit"> Hide citizen-only jobs</label><button class="btn" id="keep">Keep this search</button><button class="btn" id="live" hidden>Check Indeed now</button></div>
-  <p class="note" id="msg"></p><div id="list"></div>
+  <div id="list"></div>
   <button class="btn" id="more" hidden>Show more</button>
  </section>
+ <section id="v-resume" hidden><div id="r-body"></div></section>
+ <section id="v-kit" hidden><div id="k-body"></div></section>
  <section id="v-saved" hidden>
   <div class="tools"><h2>Your jobs</h2></div><div id="saved"></div>
   <div class="tools" style="margin-top:34px"><h2>Your searches</h2></div><div id="watches"></div>
@@ -86,6 +108,7 @@ dialog h2{font-size:24px;margin-bottom:12px}dialog label{display:block;margin:12
 .err{color:var(--hot);min-height:24px;margin:8px 0}.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
 </style>
 <dialog id="dlg" aria-labelledby="dlg-t"><form id="auth"><h2 id="dlg-t">Sign in</h2><label for="em">Email</label><input id="em" type="email" autocomplete="username" required><label for="pw">Password</label><input id="pw" type="password" autocomplete="current-password" minlength="10" maxlength="72" required><p class="err" id="err" role="alert"></p><div class="row"><button class="btn hot" id="auth-go">Sign in</button><button type="button" class="btn" id="cancel">Cancel</button><button type="button" class="link" id="swap">Create an account</button></div></form></dialog>
+<script src="rules.js"></script>
 <!--backend--><script src="server.js"></script><!--/backend-->
-<script src="app.js"></script>
+<script src="resume-file.js"></script><script src="app.js"></script><script src="resume.js"></script>
 </body></html>

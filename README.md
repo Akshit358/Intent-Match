@@ -165,6 +165,25 @@ Open `/` on the running server. You can search in plain English, see why each jo
 | `app/api/endpoints/web.py` | Accounts, search, saved jobs, saved searches |
 | `demo/` + `scripts/build_demo.py` | A version that runs fully in the browser, using rules generated from the Python code |
 
+### Resume matching
+
+Upload a PDF, Word or text resume. The file is read in the browser and only its text is stored. IntentMatch then:
+
+1. scores the resume itself and points at the weak lines
+2. scores every job: skills 40, evidence for each requirement 35, level 25
+3. shows which requirements your resume backs up, which are close and which are missing
+4. suggests changes you can use or undo with one click, and saves the result as a PDF
+5. writes a cover letter you can edit and save
+
+Steps 1 to 3 need no language model. Rewrites and letters use the Anthropic API and appear once `ANTHROPIC_API_KEY` is set. Contact details are left out of what is sent, and any suggestion that adds a listed skill or a number missing from the resume is dropped.
+
+| Path | What it does |
+| --- | --- |
+| `app/domain/resume_analysis.py` | Reads resumes and ads, scores, finds gaps, holds the writing instructions |
+| `app/services/resume_service.py` | Builds the report |
+| `app/services/writer_service.py` | Rewrites and cover letters |
+| `frontend/resume.js`, `frontend/resume-file.js` | The screens, file reading and PDFs |
+
 ### How ranking works
 
 The score is a weighted average of only the things the person asked for: meaning 40, skills 20, level 20, industry 12, work mode 8. Wrong city, avoided industries and (optionally) citizen-only jobs are removed first.
@@ -194,6 +213,7 @@ The second form deletes everything in the database it is given, so use a separat
 ## Known limits
 
 - Level, work mode and citizenship are read from the ad with rules, so some ads will be read wrongly.
+- Only the skills in `TECH_PATTERNS` are recognised, in both resumes and the check on AI suggestions. Always read a rewrite or letter before sending it.
 - Tables are created at startup. Add Alembic migrations before changing them on a live database.
 
 ## Deployment

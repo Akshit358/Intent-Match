@@ -2,7 +2,7 @@
 const Backend = (() => {
   const root = "/api/v1";
   const read = () => { try { return JSON.parse(localStorage.getItem("im-login")); } catch { return null; } };
-  let login = read();
+  let login = read(), writer = false;
   const keep = (v) => { login = v; try { v ? localStorage.setItem("im-login", JSON.stringify(v)) : localStorage.removeItem("im-login"); } catch {} };
   async function call(method, path, body) {
     const headers = { "Content-Type": "application/json" };
@@ -24,7 +24,7 @@ const Backend = (() => {
   return {
     accounts: true,
     user: () => login && { name: login.email },
-    async start() { if (login) await call("GET", "/me").catch(() => {}); const s = await call("GET", "/stats"); return `${s.jobs} job ads in the database.`; },
+    async start() { if (login) await call("GET", "/me").catch(() => {}); const s = await call("GET", "/stats"); writer = s.writer; return `${s.jobs} job ads in the database.`; },
     search: (query, hideCitizensOnly) => call("POST", "/search", { query, hide_citizens_only: hideCitizensOnly, limit: 50 }),
     login: (e, p) => sign("login", e, p), register: (e, p) => sign("register", e, p), logout: async () => keep(null),
     saved: () => call("GET", "/saved"),
@@ -33,6 +33,15 @@ const Backend = (() => {
     searches: () => call("GET", "/searches"),
     keepSearch: (query) => call("POST", "/searches", { query }),
     seenSearch: (id) => call("POST", `/searches/${id}/seen`),
+    canWrite: () => writer,
+    report: (level) => call("GET", "/resume/report" + (level ? "?level=" + level : "")),
+    putResume: (filename, text) => call("PUT", "/resume", { filename: filename.slice(0, 200), text }),
+    dropResume: () => call("DELETE", "/resume"),
+    kit: (job) => call("GET", "/kits/" + job.id),
+    putKit: (job, kit) => call("PUT", "/kits/" + job.id, kit),
+    suggest: (job, blocks) => call("POST", "/write/tailor/" + job.id, { blocks }),
+    letter: async (job, blocks, note) => (await call("POST", "/write/letter/" + job.id, { blocks, note })).letter,
+    async download(name, blob) { const a = Object.assign(document.createElement("a"), { href: URL.createObjectURL(blob), download: name }); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); },
     dropSearch: (id) => call("DELETE", "/searches/" + id),
   };
 })();

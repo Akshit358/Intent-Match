@@ -50,6 +50,9 @@ class Settings(BaseSettings):
     )
     jwt_ttl_minutes: int = 60 * 24 * 7
 
+    anthropic_api_key: Optional[str] = Field(default=None, description="Turns on resume rewriting and cover letters.")
+    writer_model: str = "claude-sonnet-5-6"
+
     adzuna_app_id: Optional[str] = None
     adzuna_app_key: Optional[str] = None
 

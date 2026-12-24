@@ -16,7 +16,7 @@ TECH_PATTERNS: Final[dict[str, str]] = {
     "TypeScript": r"\btypescript\b",
     "JavaScript": r"\bjavascript\b",
     "Java": r"\bjava\b(?!\s*script)",
-    "Go": r"\bgolang\b|\bGo\b(?=\s*(?:,|/|\)|\.|language|and\b|or\b))",
+    "Go": r"\bgolang\b|\bGo\b(?=\s*(?:,|/|\)|\.|\n|$|language|and\b|or\b))",
     "Rust": r"\brust\b",
     "C#": r"\bc#|\bcsharp\b",
     ".NET": r"\.net\b|\bdotnet\b",
@@ -47,6 +47,20 @@ TECH_PATTERNS: Final[dict[str, str]] = {
     "Redis": r"\bredis\b",
     "GraphQL": r"\bgraphql\b",
     "SQL": r"\bsql\b",
+    "SQL Server": r"\bsql server\b|\bmssql\b|\bmicrosoft sql\b",
+    "DynamoDB": r"\bdynamodb\b",
+    "Snowflake": r"\bsnowflake\b",
+    "Supabase": r"\bsupabase\b",
+    "Git": r"\bgit(?:hub|lab)?\b",
+    "CI/CD": r"\bci\s?/\s?cd\b|\bcontinuous integration\b|\bgithub actions\b|\bjenkins\b|\bcircleci\b",
+    "REST APIs": r"\brest(?:ful)?\b(?=[^.\n]{0,24}\bapis?\b)|\bapi (?:design|development)\b",
+    "Microservices": r"\bmicro-?services?\b",
+    "Automated testing": r"\b(?:unit|integration|automated|functional) test\w*|\btest automation\b|\bpytest\b|\bjest\b|\bselenium\b|\bcypress\b",
+    "Agile": r"\bagile\b|\bscrum\b|\bkanban\b",
+    "Linux": r"\blinux\b|\bunix\b",
+    "Express": r"\bexpress(?:\.?js)?\b(?!ion)(?=\s*[,.;)\n]|\s+(?:and|api|server|backend)|$)",
+    "HTML/CSS": r"\bhtml5?\b|\bcss3?\b|\btailwind\b",
+    "Monitoring": r"\bobservability\b|\bdatadog\b|\bprometheus\b|\bgrafana\b|\bsentry\b",
     "Machine learning": r"\bmachine learning\b|\bpytorch\b|\btensorflow\b",
     "LLMs": r"\bllms?\b|\blarge language models?\b|\bgenerative ai\b|\bgen ?ai\b",
 }
@@ -130,7 +144,7 @@ def years_required(text: str) -> Optional[int]:
     for m in _YEARS.finditer(text):
         around = text[max(0, m.start() - 60) : m.end() + 60].lower()
         n = int(m.group(1))
-        if "experience" in around and 0 < n <= 15:
+        if re.search(r"\bexp(?:erience)?\b", around) and 0 < n <= 15:
             vals.append(n)
     return min(vals) if vals else None
 
