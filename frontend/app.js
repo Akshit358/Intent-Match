@@ -131,6 +131,7 @@
   function account() {
     const u = Backend.user();
     $("account").hidden = !Backend.accounts && !u;
+    $("privacy").hidden = !Backend.accounts;
     $("account").textContent = u ? (Backend.accounts ? "Sign out" : u.name) : "Sign in";
     $("account").disabled = !Backend.accounts; $("account").toggleAttribute("data-in", !!u);
   }
