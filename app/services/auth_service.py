@@ -2,16 +2,18 @@
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import hmac
 import re
 import secrets
 import uuid
 from datetime import datetime, timedelta, timezone
-from typing import Optional
+from typing import Any, Optional
 
 import bcrypt
 import jwt
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings
@@ -68,3 +70,59 @@ async def user_from_token(token: str, db: AsyncSession, settings: Settings) -> O
     except (jwt.PyJWTError, ValueError):
         return None
     return user if user and hmac.compare_digest(str(claims["pw"]), _stamp(user)) else None
+
+
+class GoogleRefused(ValueError):
+    pass
+
+
+GOOGLE_KEYS = jwt.PyJWKClient("https://www.googleapis.com/oauth2/v3/certs", cache_keys=True, timeout=10)
+
+
+def _google_key(credential: str) -> Any:
+    return GOOGLE_KEYS.get_signing_key_from_jwt(credential).key
+
+
+async def read_google(credential: str, client_id: str) -> dict[str, Any]:
+    """Google's facts about the person, once its signature and the app it was meant for check out."""
+
+    try:
+        key = await asyncio.to_thread(_google_key, credential)
+        claims = jwt.decode(
+            credential,
+            key,
+            algorithms=["RS256"],
+            audience=client_id,
+            issuer=["https://accounts.google.com", "accounts.google.com"],
+            options={"require": ["exp", "iat", "aud", "iss", "sub", "email"]},
+            leeway=30,
+        )
+    except jwt.PyJWTError as exc:
+        raise GoogleRefused("Google sign-in didn't work. Please try again.") from exc
+    if claims.get("email_verified") is not True:
+        raise GoogleRefused("Google hasn't confirmed that email address yet.")
+    return claims
+
+
+async def google_user(db: AsyncSession, claims: dict[str, Any]) -> tuple[User, bool]:
+    """Finds or makes the account. The flag says whether it took over a password account."""
+
+    user = await db.scalar(select(User).where(User.google_sub == claims["sub"]))
+    if user:
+        return user, False
+    email = claims["email"].lower()
+    user = await db.scalar(select(User).where(User.email == email).with_for_update())
+    if user is None:
+        user = User(email=email, password_hash=hash_password(secrets.token_urlsafe(40)), google_sub=claims["sub"])
+        db.add(user)
+        await db.commit()
+        return user, False
+    # Google only vouches for who owns an address today if it runs that address.
+    if user.google_sub or not (email.endswith("@gmail.com") or claims.get("hd")):
+        raise GoogleRefused("That email already has an account here. Sign in with its password.")
+    # We never checked the email of a password account, so whoever made it may not own it.
+    # Google has now: end the old password, reset code and sessions.
+    user.google_sub, user.reset_code_hash = claims["sub"], None
+    user.password_hash = hash_password(secrets.token_urlsafe(40))
+    await db.commit()
+    return user, True

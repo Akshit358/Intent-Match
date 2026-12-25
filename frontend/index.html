@@ -90,7 +90,7 @@ a.btn,label.btn{display:inline-flex;align-items:center;text-decoration:none;curs
  <p class="msg" id="msg" role="status"></p>
  <section id="v-search" aria-live="polite">
   <div class="read" id="read"></div>
-  <div class="tools"><h2 id="count">Loading jobs…</h2><label><input type="checkbox" id="cit"> Hide citizen-only jobs</label><button class="btn" id="keep">Keep this search</button><button class="btn" id="live" hidden>Check Indeed now</button></div>
+  <div class="tools"><h2 id="count">Loading jobs…</h2><label for="age" id="age-l" hidden>Posted</label><select id="age" class="sel" hidden></select><label><input type="checkbox" id="cit"> Hide citizen-only jobs</label><button class="btn" id="keep">Keep this search</button><button class="btn" id="live" hidden>Check Indeed now</button></div>
   <button class="link" id="add-resume" hidden>Add your resume to see how well you fit each job</button><div id="list"></div>
   <button class="btn" id="more" hidden>Show more</button>
  </section>
@@ -106,10 +106,11 @@ a.btn,label.btn{display:inline-flex;align-items:center;text-decoration:none;curs
 <style>
 dialog{border:0;border-radius:12px;padding:26px;width:min(420px,calc(100vw - 32px));background:var(--bg);color:var(--ink)}dialog::backdrop{background:#070f26b3}
 dialog h2{font-size:24px;margin-bottom:12px}dialog label{display:block;margin:12px 0 4px;font-weight:600}dialog input{width:100%;min-height:46px;border:1px solid var(--line);border-radius:6px;padding:0 12px;background:var(--bg)}
+.or{display:flex;align-items:center;gap:12px;color:var(--soft);font-size:15px;margin:16px 0 4px}.or::before,.or::after{content:"";flex:1;border-top:1px solid var(--line)}#g-btn{min-height:44px;color-scheme:light}
 .code{font:600 18px/1.4 ui-monospace,Menlo,monospace;background:var(--panel);border-radius:6px;padding:14px;margin:14px 0;overflow-wrap:anywhere;user-select:all}
 .err{color:var(--hot);min-height:24px;margin:8px 0}.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
 </style>
-<dialog id="dlg" aria-labelledby="dlg-t"><form id="auth"><h2 id="dlg-t">Sign in</h2><label for="em">Email</label><input id="em" type="email" autocomplete="username" required>
+<dialog id="dlg" aria-labelledby="dlg-t"><form id="auth"><h2 id="dlg-t">Sign in</h2><div id="g-box" hidden><div id="g-btn"></div><p class="or">or use your email</p></div><label for="em">Email</label><input id="em" type="email" autocomplete="username" required>
 <div id="code-in" hidden><label for="rc">Reset code</label><input id="rc" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="60" placeholder="XXXXX-XXXXX-XXXXX-XXXXX"><p class="note" style="margin:6px 0 0">You were given this when you made your account.</p></div>
 <label for="pw" id="pw-l">Password</label><input id="pw" type="password" autocomplete="current-password" minlength="10" maxlength="72" required><button type="button" class="link" id="forgot">Forgot password?</button><p class="err" id="err" role="alert"></p><div class="row"><button class="btn hot" id="auth-go">Sign in</button><button type="button" class="btn" id="cancel">Cancel</button><button type="button" class="link" id="swap">Create an account</button></div></form>
 <div id="code-out" hidden><h2>Keep your reset code</h2><p>If you forget your password, this code is the only way to set a new one. We can't show it again.</p><p class="code" id="code"></p><div class="row"><button type="button" class="btn hot" id="code-copy">Copy code</button><button type="button" class="btn" id="code-done">I've saved it</button></div></div></dialog>

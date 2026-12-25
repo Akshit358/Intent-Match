@@ -49,6 +49,7 @@ class Job(Base):
     )
     url: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     posted_on: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
+    posted_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     salary: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
     # Facts read from the ad text at import time (app/domain/text_analysis.py).
     city: Mapped[Optional[str]] = mapped_column(String(64), nullable=True, index=True)

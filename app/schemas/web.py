@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import uuid
-from datetime import date
+from datetime import date, datetime
 from typing import Literal, Optional
 
 from pydantic import BaseModel, EmailStr, Field
@@ -29,6 +29,16 @@ class Token(BaseModel):
     email: str
 
 
+class GoogleIn(BaseModel):
+    """The signed note Google's button hands the page."""
+
+    credential: str = Field(min_length=20, max_length=4096)
+
+
+class GoogleToken(Token):
+    linked: bool = Field(default=False, description="True when this replaced an older password.")
+
+
 class NewAccount(Token):
     """The reset code is shown once. Only its hash is kept."""
 
@@ -47,6 +57,7 @@ class JobOut(BaseModel):
     industries: list[str]
     citizens_only: bool
     posted: Optional[date]
+    posted_at: Optional[datetime] = None
     salary: Optional[str]
     url: Optional[str]
     source: str
@@ -57,6 +68,7 @@ class JobOut(BaseModel):
 class SearchIn(BaseModel):
     query: str = Field(min_length=3, max_length=2000)
     hide_citizens_only: bool = False
+    posted_within_days: Optional[int] = Field(default=None, ge=1, le=365)
     limit: int = Field(default=20, ge=1, le=50)
 
 
@@ -71,6 +83,7 @@ class SearchHit(BaseModel):
 class SearchOut(BaseModel):
     understood: dict
     total: int
+    ages: dict[int, int] = Field(default_factory=dict, description="Matches posted in the last N days.")
     results: list[SearchHit]
 
 

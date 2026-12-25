@@ -2,7 +2,7 @@
 const Backend = (() => {
   const root = "/api/v1";
   const read = () => { try { return JSON.parse(localStorage.getItem("im-login")); } catch { return null; } };
-  let login = read(), writer = false;
+  let login = read(), writer = false, google = null;
   const keep = (v) => { login = v; try { v ? localStorage.setItem("im-login", JSON.stringify(v)) : localStorage.removeItem("im-login"); } catch {} };
   async function call(method, path, body) {
     const headers = { "Content-Type": "application/json" };
@@ -25,9 +25,9 @@ const Backend = (() => {
   return {
     accounts: true,
     user: () => login && { name: login.email },
-    async start() { if (login) await call("GET", "/me").catch(() => {}); const s = await call("GET", "/stats"); writer = s.writer; return `${s.jobs} open software jobs in Australia, taken from companies' own careers pages${s.updated ? " and last checked " + new Date(s.updated).toLocaleDateString("en-AU", { day: "numeric", month: "long" }) : ""}.`; },
-    search: (query, hideCitizensOnly) => call("POST", "/search", { query, hide_citizens_only: hideCitizensOnly, limit: 50 }),
-    login: (e, p) => sign("login", e, p), register: (e, p) => sign("register", e, p), reset: (e, p, c) => sign("reset", e, p, c), logout: async () => keep(null),
+    async start() { if (login) await call("GET", "/me").catch(() => {}); const s = await call("GET", "/stats"); writer = s.writer; google = s.google; if (Date.now() - new Date(s.updated || 0) > 3 * 36e5) fetch(root + "/cron/refresh").catch(() => {}); return `${s.jobs} open software jobs in Australia, taken from companies' own careers pages${s.updated ? " and last checked " + new Date(s.updated).toLocaleDateString("en-AU", { day: "numeric", month: "long" }) : ""}.`; },
+    search: (query, hideCitizensOnly, _live, days) => call("POST", "/search", { query, hide_citizens_only: hideCitizensOnly, posted_within_days: days || null, limit: 50 }),
+    login: (e, p) => sign("login", e, p), register: (e, p) => sign("register", e, p), reset: (e, p, c) => sign("reset", e, p, c), googleId: () => google, google: async (credential) => { const t = await call("POST", "/auth/google", { credential }); keep({ token: t.access_token, email: t.email }); return t.linked; }, logout: async () => keep(null),
     saved: () => call("GET", "/saved"),
     save: (job, status) => call("PUT", "/saved/" + job.id, { status }),
     unsave: (id) => call("DELETE", "/saved/" + id),

@@ -159,7 +159,7 @@ def _greenhouse(data: Any) -> list[dict[str, Any]]:
             "title": j["title"],
             "location": (j.get("location") or {}).get("name") or "",
             "url": j["absolute_url"],
-            "posted": j.get("first_published") or j.get("updated_at"),
+            "posted": j.get("first_published"),
             "description": plain(html.unescape(j.get("content") or "")),
         }
         for j in data["jobs"]
@@ -177,7 +177,7 @@ def _lever(data: Any) -> list[dict[str, Any]]:
                 "title": j["text"],
                 "location": " / ".join(cat.get("allLocations") or [cat.get("location") or ""]),
                 "url": j["hostedUrl"],
-                "posted": datetime.fromtimestamp(j["createdAt"] / 1000, timezone.utc).date().isoformat() if j.get("createdAt") else None,
+                "posted": datetime.fromtimestamp(j["createdAt"] / 1000, timezone.utc).isoformat() if j.get("createdAt") else None,
                 "description": f"{j.get('descriptionPlain') or ''}\n\n{lists}\n\n{j.get('additionalPlain') or ''}".strip(),
                 "mode": _mode(j.get("workplaceType")),
             }

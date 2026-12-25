@@ -52,7 +52,7 @@ class Settings(BaseSettings):
     postgres_url: Optional[str] = None
     supabase_jwt_secret: Optional[str] = None
     auto_create_schema: bool = Field(default=True, description="Create tables at startup.")
-    feed_min_hours: float = Field(default=20, description="Least time between two job refreshes.")
+    feed_min_hours: float = Field(default=3, description="Least time between two job refreshes.")
 
     redis_url: str = Field(default="redis://localhost:6379/0", description="Empty turns caching off.")
     redis_search_ttl_seconds: int = 300
@@ -71,6 +71,7 @@ class Settings(BaseSettings):
         default="dev-only-change-me-dev-only-change-me",
         description="Signs login tokens. Must be changed in production.",
     )
+    google_client_id: Optional[str] = Field(default=None, description="Turns on Sign in with Google. Not a secret.")
     jwt_ttl_minutes: int = 60 * 24 * 7
 
     anthropic_api_key: Optional[str] = Field(default=None, description="Turns on resume rewriting and cover letters.")

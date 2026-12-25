@@ -110,6 +110,73 @@ def test_forgot_password(client) -> None:
     assert client.post("/api/v1/auth/reset", json=new).status_code == 400  # a code works once
 
 
+def test_posted_filter(client) -> None:
+    from datetime import datetime, timedelta, timezone
+
+    from sqlalchemy import text
+
+    from app.infrastructure.database import create_engine
+
+    async def age(source_id: str, hours: float) -> None:
+        engine = create_engine(DB)
+        async with engine.begin() as c:
+            when = datetime.now(timezone.utc) - timedelta(hours=hours)
+            await c.execute(text("update jobs set posted_at = :w where source_id = :i"), {"w": when, "i": source_id})
+        await engine.dispose()
+
+    def ask(days=None) -> dict:
+        return client.post("/api/v1/search", json={"query": "Python", "posted_within_days": days}).json()
+
+    asyncio.run(age("1", 23))
+    assert ask()["total"] == 2 and ask(1)["total"] == 1 and ask(30)["total"] == 1  # undated ads never count as new
+    asyncio.run(age("2", 25))
+    assert [ask(1)["total"], ask(2)["total"]] == [1, 2]
+    assert ask()["ages"]["1"] == 1 and ask(1)["ages"]["30"] == 2
+    assert ask(0).get("detail")
+
+
+def test_google_sign_in(client, monkeypatch) -> None:
+    import time
+
+    import jwt
+    from cryptography.hazmat.primitives.asymmetric import rsa
+
+    from app.core.config import get_settings
+    from app.services import auth_service
+
+    ours, theirs = (rsa.generate_private_key(public_exponent=65537, key_size=2048) for _ in range(2))
+    monkeypatch.setattr(auth_service, "_google_key", lambda _: ours.public_key())
+
+    def note(key=ours, **changes) -> dict:
+        now = int(time.time())
+        claims = {"iss": "https://accounts.google.com", "aud": "our-app", "sub": "g1", "email": "Sam@gmail.com", "email_verified": True, "iat": now, "exp": now + 600}
+        return {"credential": jwt.encode({**claims, **changes}, key, algorithm="RS256")}
+
+    def go(body: dict):
+        return client.post("/api/v1/auth/google", json=body)
+
+    assert go(note()).status_code == 404  # off until a client id is set
+    monkeypatch.setattr(get_settings(), "google_client_id", "our-app")
+    for bad in (note(theirs), note(aud="other-app"), note(iss="https://evil.example"), note(exp=int(time.time()) - 600), note(email_verified=False), {"credential": "x" * 40}):
+        assert go(bad).status_code == 400
+
+    # Someone registered this address without owning it: Google's owner takes it over.
+    squatter = client.post("/api/v1/auth/register", json={"email": "sam@gmail.com", "password": "correct horse"}).json()
+    first = go(note())
+    assert first.status_code == 200 and first.json()["linked"] is True and first.json()["email"] == "sam@gmail.com"
+    assert client.get("/api/v1/me", headers={"Authorization": "Bearer " + squatter["access_token"]}).status_code == 401
+    assert client.post("/api/v1/auth/login", json={"email": "sam@gmail.com", "password": "correct horse"}).status_code == 401
+    assert client.post("/api/v1/auth/reset", json={"email": "sam@gmail.com", "password": "correct horse", "code": squatter["reset_code"]}).status_code == 400
+    assert client.get("/api/v1/me", headers={"Authorization": "Bearer " + first.json()["access_token"]}).status_code == 200
+    assert go(note()).json()["linked"] is False
+    assert go(note(sub="g2")).status_code == 400  # a different Google person with that address
+
+    # An address Google doesn't run can't take over a password account, but can make a new one.
+    sign_up(client, "kim@example.com")
+    assert go(note(sub="g3", email="kim@example.com")).status_code == 400
+    assert go(note(sub="g4", email="lee@example.com")).json()["linked"] is False
+
+
 def test_people_only_see_their_own_things(client) -> None:
     a, b = sign_up(client, "a@example.com"), sign_up(client, "b@example.com")
     job = client.post("/api/v1/search", json={"query": "Python"}).json()["results"][0]["job"]["id"]

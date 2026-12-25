@@ -21,6 +21,8 @@ from app.infrastructure.models.user import ApplicationKit, Resume, SavedJob, Sav
 from app.schemas.web import (
     Block,
     Credentials,
+    GoogleIn,
+    GoogleToken,
     KitIn,
     LetterIn,
     NewAccount,
@@ -115,6 +117,22 @@ async def login(request: Request, body: Credentials, db: Db, settings: Conf) -> 
     return Token(access_token=auth.create_token(user, settings), email=user.email)
 
 
+@router.post("/auth/google", response_model=GoogleToken, tags=["accounts"])
+@limiter.limit("10/minute")
+async def google_login(request: Request, body: GoogleIn, db: Db, settings: Conf) -> GoogleToken:
+    if not settings.google_client_id:
+        raise HTTPException(404, "Google sign-in isn't set up")
+    try:
+        claims = await auth.read_google(body.credential, settings.google_client_id)
+        user, linked = await auth.google_user(db, claims)
+    except auth.GoogleRefused as exc:
+        raise HTTPException(400, str(exc)) from None
+    except IntegrityError:  # two first sign-ins at the same moment
+        await db.rollback()
+        raise HTTPException(409, "Please try again") from None
+    return GoogleToken(access_token=auth.create_token(user, settings), email=user.email, linked=linked)
+
+
 @router.get("/me", tags=["accounts"])
 async def me(user: Me) -> dict[str, str]:
     return {"email": user.email}
@@ -133,17 +151,17 @@ async def delete_me(user: Me, db: Db) -> Response:
 
 
 @router.get("/stats", tags=["search"])
-async def stats(db: Db) -> dict[str, Any]:
+async def stats(db: Db, conf: Conf) -> dict[str, Any]:
     count = await db.scalar(select(func.count(Job.id)).where(Job.active.is_(True)))
     newest = await db.scalar(select(FeedState.started_at).where(FeedState.id == 1))
-    return {"jobs": count, "updated": newest, "writer": bool(get_app_settings().anthropic_api_key)}
+    return {"jobs": count, "updated": newest, "writer": bool(conf.anthropic_api_key), "google": conf.google_client_id}
 
 
 @router.post("/search", response_model=SearchOut, tags=["search"])
 @limiter.limit("30/minute")
 async def search(request: Request, body: SearchIn, db: Db, service: Search) -> SearchOut:
     return await service.search(
-        db, body.query, hide_citizens_only=body.hide_citizens_only, limit=body.limit
+        db, body.query, hide_citizens_only=body.hide_citizens_only, limit=body.limit, posted_within_days=body.posted_within_days
     )
 
 

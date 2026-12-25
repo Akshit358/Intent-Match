@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 from sqlalchemy import and_, or_, select
@@ -15,6 +15,7 @@ from app.schemas.web import JobOut, SearchHit, SearchOut
 from app.services.embedding_service import EmbeddingService
 
 CANDIDATES = 300
+POSTED_WITHIN = (1, 2, 3, 4, 5, 6, 7, 14, 30)  # the choices on the page, in days
 
 
 def split(value: str) -> list[str]:
@@ -44,6 +45,7 @@ def to_out(job: Job) -> JobOut:
         industries=split(job.industries),
         citizens_only=job.citizens_only,
         posted=job.posted_on,
+        posted_at=job.posted_at,
         salary=job.salary,
         url=job.url,
         source=job.source,
@@ -64,6 +66,7 @@ class SearchService:
         hide_citizens_only: bool = False,
         limit: int = 20,
         added_after: Optional[datetime] = None,
+        posted_within_days: Optional[int] = None,
     ) -> SearchOut:
         want = ta.parse_query(query)
         want["hide_citizens_only"] = want["hide_citizens_only"] or hide_citizens_only
@@ -92,4 +95,12 @@ class SearchService:
             scored = ta.score_job(facts, want, 1.0 - float(dist))
             hits.append(SearchHit(job=out, **scored, **ta.explain(facts, want, scored["parts"])))
         hits.sort(key=lambda h: h.score, reverse=True)
-        return SearchOut(understood=want, total=len(hits), results=hits[:limit])
+
+        def newer_than(days: int) -> list[SearchHit]:
+            since = datetime.now(timezone.utc) - timedelta(days=days)
+            return [h for h in hits if h.job.posted_at and h.job.posted_at >= since]
+
+        ages = {days: len(newer_than(days)) for days in POSTED_WITHIN}
+        if posted_within_days:
+            hits = newer_than(posted_within_days)
+        return SearchOut(understood=want, total=len(hits), ages=ages, results=hits[:limit])

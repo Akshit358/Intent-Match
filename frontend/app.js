@@ -23,9 +23,13 @@
     $("read").innerHTML = yes.map((c) => `<span class="chip">${esc(c)}</span>`).join("") + no.map((c) => `<span class="chip no">No ${esc(c)}</span>`).join("")
       || `<span class="note">No specific skills, city or level found, so this shows everything similar.</span>`;
   }
-  const when = (d) => (d ? "posted " + new Date(d + "T00:00").toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric" }) : "");
+  const AGES = [[1, "last 24 hours"], [2, "last 2 days"], [3, "last 3 days"], [4, "last 4 days"], [5, "last 5 days"], [6, "last 6 days"], [7, "last 7 days"], [14, "last 2 weeks"], [30, "last month"]];
+  const ageOptions = (n, days, all) => `<option value="">any time${all === undefined ? "" : ` (${all})`}</option>` + AGES.map(([d, t]) => `<option value="${d}"${d === +days ? " selected" : ""}>${t} (${n(d)})</option>`).join("");
+  const within = (j, days) => !days || (j.posted_at && Date.now() - new Date(j.posted_at) <= days * 864e5);
+  const ago = (t) => { const h = Math.floor((Date.now() - new Date(t)) / 36e5); return h < 1 ? "just now" : h === 1 ? "1 hour ago" : h < 48 ? h + " hours ago" : ""; };
+  const when = (d, t) => (t && ago(t) ? "posted " + ago(t) : d ? "posted " + new Date(d + "T00:00").toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric" }) : "");
   const title = (j) => (link(j.url) ? `<a href="${esc(j.url)}" target="_blank" rel="noopener">${esc(j.title)}</a>` : esc(j.title));
-  const facts = (j) => [j.open === false ? "This ad has closed" : "", j.company, j.location, j.mode !== "unstated" && j.location.toLowerCase() !== j.mode ? j.mode : "", j.salary, when(j.posted)].filter(Boolean).map(esc).join(" · ");
+  const facts = (j) => [j.open === false ? "This ad has closed" : "", j.company, j.location, j.mode !== "unstated" && j.location.toLowerCase() !== j.mode ? j.mode : "", j.salary, when(j.posted, j.posted_at)].filter(Boolean).map(esc).join(" · ");
 
   function card(h) {
     const j = h.job, on = saved.has(j.id);
@@ -52,12 +56,14 @@
     lastQuery = q; shown = 10; say("");
     $("count").textContent = live ? "Asking Indeed…" : "Searching…"; $("go").disabled = true;
     try {
-      const r = await Backend.search(q, $("cit").checked, live);
+      const r = await Backend.search(q, $("cit").checked, live, +$("age").value);
       if (mine !== turn) return;
       results = r.results; chips(r.understood);
       $("count").textContent = r.total === 1 ? "1 job fits" : `${r.total} jobs fit`;
       if (r.note) say(r.note);
-      if (!r.total) say("Nothing fits all of that. Try removing the city or something you're avoiding.");
+      if (r.ages) { const d = $("age").value; $("age").innerHTML = ageOptions((n) => r.ages[n] ?? 0, d); $("age").hidden = $("age-l").hidden = false; }
+      if (!r.total && $("age").value) say(`Nothing that fits was posted in the ${AGES.find(([d]) => d === +$("age").value)[1]}. Try a longer time.`);
+      else if (!r.total) say("Nothing fits all of that. Try removing the city or something you're avoiding.");
       draw();
     } catch (e) { if (mine === turn) { $("count").textContent = "Search didn't work"; say(e.message); } }
     finally { if (mine === turn) $("go").disabled = false; }
@@ -71,7 +77,7 @@
     if (Backend.user()) for (const s of await Backend.saved()) saved.set(s.job.id, s);
     $("saved-n").textContent = saved.size || "";
   }
-  window.App = { $, esc, cap, say, needUser, guard: (fn) => guard(fn), title, facts, view: (v) => view(v), loadSaved, fits: new Map(), hasResume: () => App.fits.size > 0, scoreOf: (f) => scoreOf(f), onResume() {}, resetResume() {}, async prepare() {} };
+  window.App = { ageOptions, within, $, esc, cap, say, needUser, guard: (fn) => guard(fn), title, facts, view: (v) => view(v), loadSaved, fits: new Map(), hasResume: () => App.fits.size > 0, scoreOf: (f) => scoreOf(f), onResume() {}, resetResume() {}, async prepare() {} };
   async function guard(fn) { try { await fn(); } catch (e) { if (e.status === 401) { account(); needUser(fn); } else say(e.message); } }
 
   $("list").onclick = (e) => {
@@ -141,7 +147,22 @@
     $("pw").autocomplete = m === "login" ? "current-password" : "new-password";
     $("forgot").hidden = m !== "login"; $("code-in").hidden = m !== "reset"; $("rc").required = m === "reset";
   }
-  function openAuth() { mode("login"); $("auth").hidden = false; $("code-out").hidden = true; $("dlg").showModal(); }
+  // Google's own button. It hands back a signed note, which the server checks.
+  let googleReady = null;
+  function googleButton() {
+    const id = Backend.googleId?.(); if (!id) return;
+    googleReady ??= new Promise((ok, no) => { const s = Object.assign(document.createElement("script"), { src: "https://accounts.google.com/gsi/client", async: true, onload: ok, onerror: no }); document.head.append(s); }).then(() => {
+      google.accounts.id.initialize({ client_id: id, callback: async ({ credential }) => {
+        try { const linked = await Backend.google(credential); $("dlg").close(); await signedIn(); proceed(); if (linked) say("This account now uses Google to sign in. Its old password has been switched off."); }
+        catch (x) { $("err").textContent = x.message; }
+      } });
+      $("g-box").hidden = false;
+      google.accounts.id.renderButton($("g-btn"), { type: "standard", theme: "outline", size: "large", text: "continue_with", width: Math.min(368, innerWidth - 84) });
+    });
+    googleReady.catch(() => { googleReady = null; });
+  }
+  async function signedIn() { account(); App.resetResume(); await loadSaved(); draw(); App.prepare().then(draw, () => {}); }
+  function openAuth() { googleButton(); mode("login"); $("auth").hidden = false; $("code-out").hidden = true; $("dlg").showModal(); }
   function proceed() { const fn = after; after = null; if (fn) fn(); }
   $("swap").onclick = () => mode(BOX[doing].to); $("forgot").onclick = () => mode("reset"); $("cancel").onclick = () => $("dlg").close();
   $("code-copy").onclick = async () => { try { await navigator.clipboard.writeText($("code").textContent); $("code-copy").textContent = "Copied"; } catch { getSelection().selectAllChildren($("code")); } };
@@ -154,7 +175,7 @@
     try {
       const code = await Backend[doing]($("em").value, $("pw").value, $("rc").value);
       if (code) { $("code").textContent = code; $("code-copy").textContent = "Copy code"; $("auth").hidden = true; $("code-out").hidden = false; } else $("dlg").close();
-      account(); App.resetResume(); await loadSaved(); draw(); App.prepare().then(draw, () => {});
+      await signedIn();
       if (!code) proceed();
     } catch (x) { $("err").textContent = x.message; } finally { $("auth-go").disabled = false; }
   };
@@ -164,7 +185,7 @@
   $("eg").onclick = (e) => { const b = e.target.closest("button"); if (b) { $("q").value = b.textContent; search(); } };
   $("form").onsubmit = (e) => { e.preventDefault(); search(); };
   $("q").onkeydown = (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); search(); } };
-  $("cit").onchange = () => search();
+  $("cit").onchange = $("age").onchange = () => search();
   $("add-resume").onclick = () => view("resume");
   $("more").onclick = () => { shown += 10; draw(); };
   $("live").onclick = () => search(true);

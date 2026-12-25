@@ -21,6 +21,7 @@ class User(Base):
     email: Mapped[str] = mapped_column(String(254), unique=True, nullable=False)
     password_hash: Mapped[str] = mapped_column(String(128), nullable=False)
     reset_code_hash: Mapped[Optional[str]] = mapped_column(String(64))
+    google_sub: Mapped[Optional[str]] = mapped_column(String(64), unique=True, doc="Google's id for this person.")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 

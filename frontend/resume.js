@@ -3,7 +3,7 @@
   const { $, esc, cap, say, needUser, guard, title, facts } = App;
   const GROUP = { apply: ["Apply first", "Your best matches. A little tailoring makes them stronger."], tailor: ["Worth tailoring", "You have a real chance if your resume speaks to the ad."], stretch: ["Long shots", "A big gap in skills or level. Apply only if one really excites you."], blocked: ["Citizens only", "Your resume mentions a visa, and these ads ask for citizenship or a security clearance."] };
   const LEVELS = ["graduate", "junior", "mid", "senior"];
-  let report = null, tab = "apply", kit = null, row = null, busy = false;
+  let report = null, age = 0, tab = "apply", kit = null, row = null, busy = false;
   const pct = (x) => Math.round(x * 100);
   const wait = (t) => `<p class="wait"><i></i>${esc(t)}</p>`;
 
@@ -35,16 +35,17 @@
     draw();
   }
   function draw() {
-    const { check, gaps, profile: p, jobs } = report, n = (v) => jobs.filter((r) => r.verdict === v).length, most = gaps[0]?.jobs || 1;
+    const { check, gaps, profile: p, jobs } = report, fresh = (d) => jobs.filter((r) => App.within(r.job, d)), n = (v) => fresh(age).filter((r) => r.verdict === v).length, most = gaps[0]?.jobs || 1;
     $("r-body").innerHTML = `<div class="tools"><h2>${esc(report.filename)}</h2><label for="lvl">My level</label><select id="lvl" class="sel">${LEVELS.map((l) => `<option value="${l}"${l === p.level ? " selected" : ""}>${cap(l)}</option>`).join("")}</select><button class="btn" id="r-new">Replace</button><button class="btn" id="r-del">Delete</button></div>
 <p class="note">Found ${p.tech.length} skills and about ${p.years} years of dated work. ${p.level === p.guessed_level ? "Change your level if that's wrong." : ""}</p>
 <div class="two"><section><h2><span class="big">${check.score}</span> out of 100 for the resume itself</h2>
 ${check.items.map((i) => `<div class="ck"><b>${esc(i.name)}</b><i class="mt"><b style="width:${pct(i.got / i.of)}%"></b></i><span>${i.got}/${i.of}</span><p>${esc(i.note)}</p>${i.lines.length ? `<details><summary>Show the lines</summary><ul>${i.lines.map((l) => `<li>${esc(l)}</li>`).join("")}</ul></details>` : ""}</div>`).join("")}</section>
 <section><h2>Skills that would open more jobs</h2><p class="note">Asked for by jobs at your level, but not on your resume.</p>${gaps.map((g) => `<div class="gap"><b>${esc(g.skill)}</b><i class="mt"><b style="width:${pct(g.jobs / most)}%"></b></i><span>${g.jobs} jobs</span></div>`).join("") || `<p>No skill is missing from more than one job.</p>`}
 <p class="note">Already use one of these? Add it, with where you used it. If not, it's a good one to learn next.</p></section></div>
+<div class="tools"><h2>Jobs for you</h2><label for="r-age">Posted</label><select id="r-age" class="sel">${App.ageOptions((d) => fresh(d).length, age, jobs.length)}</select></div>
 <div class="tabs" role="group" aria-label="Job groups">${Object.keys(GROUP).filter(n).map((v) => `<button class="btn" data-tab="${v}" aria-pressed="${v === tab}">${GROUP[v][0]} <b>${n(v)}</b></button>`).join("")}</div>
-<p class="note">${esc(GROUP[tab][1])}</p>
-${jobs.map((r, i) => [r, i]).filter(([r]) => r.verdict === tab).map(([r, i]) => jobCard(r, i)).join("")}`;
+<p class="note">${n(tab) ? esc(GROUP[tab][1]) : "No jobs were posted in that time. Try a longer one."}</p>
+${jobs.map((r, i) => [r, i]).filter(([r]) => r.verdict === tab && App.within(r.job, age)).map(([r, i]) => jobCard(r, i)).join("")}`;
   }
   const lacks = (r) => r.missing.filter((m) => m.kind !== "nice").map((m) => m.any.slice(0, 3).join(" or "));
   function jobCard(r, i) {
@@ -136,7 +137,7 @@ ${miss.length ? `<p><b>Not on your resume:</b> ${esc(miss.join(", "))}. Add them
 
   // ---- events ---------------------------------------------------------------
   const R = $("v-resume");
-  R.addEventListener("change", (e) => { if (e.target.id === "file") take(e.target.files[0]); if (e.target.id === "lvl") guard(() => load(e.target.value)); });
+  R.addEventListener("change", (e) => { if (e.target.id === "file") take(e.target.files[0]); if (e.target.id === "r-age") { age = +e.target.value; const left = report.jobs.filter((r) => App.within(r.job, age)); if (left.length && !left.some((r) => r.verdict === tab)) tab = left[0].verdict; draw(); $("r-age").focus(); } if (e.target.id === "lvl") guard(() => load(e.target.value)); });
   R.addEventListener("dragover", (e) => { if ($("drop")) { e.preventDefault(); $("drop").classList.add("over"); } });
   R.addEventListener("dragleave", () => $("drop")?.classList.remove("over"));
   R.addEventListener("drop", (e) => { if ($("drop")) { e.preventDefault(); take(e.dataTransfer.files[0]); } });

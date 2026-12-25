@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import hashlib
 import re
-from datetime import date
+from datetime import date, datetime
 from typing import Any, Iterable, Optional
+from zoneinfo import ZoneInfo
 
 import httpx
 from sqlalchemy import delete
@@ -17,7 +18,7 @@ from app.domain import text_analysis as ta
 from app.infrastructure.models.job import Job, JobRequirement
 from app.services.embedding_service import EmbeddingService
 
-RULES_VERSION = 2
+RULES_VERSION = 3
 ADZUNA_URL = "https://api.adzuna.com/v1/api/jobs/au/search/{page}"
 
 
@@ -28,8 +29,17 @@ def embedding_text(title: str, tech: list[str], description: str) -> str:
 def ad_hash(raw: dict[str, Any]) -> str:
     """Changes when the ad does, or when RULES_VERSION says the reading rules did."""
 
-    seen = [RULES_VERSION, raw["title"], raw["description"], raw.get("location"), raw.get("url"), raw.get("mode")]
+    seen = [RULES_VERSION, raw["title"], raw["description"], raw.get("location"), raw.get("url"), raw.get("mode"), raw.get("posted")]
     return hashlib.sha256(repr(seen).encode()).hexdigest()
+
+
+def posted_at(value: Optional[str]) -> Optional[datetime]:
+    """The moment an ad went up. A bare date counts from the start of that day in Melbourne."""
+
+    if not value:
+        return None
+    when = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    return when if when.tzinfo else when.replace(tzinfo=ZoneInfo("Australia/Melbourne"))
 
 
 def enrich(raw: dict[str, Any]) -> dict[str, Any]:
@@ -48,6 +58,7 @@ def enrich(raw: dict[str, Any]) -> dict[str, Any]:
         "location": (raw.get("location") or "Australia")[:128],
         "city": raw.get("city") or ta.job_city(raw.get("location") or ""),
         "posted_on": date.fromisoformat(raw["posted"][:10]) if raw.get("posted") else None,
+        "posted_at": posted_at(raw.get("posted")),
         "salary": raw.get("salary"),
         "experience_years_max": ta.years_required(body),
         "remote_policy": raw.get("mode") or ta.job_work_mode(raw.get("location") or "", body),

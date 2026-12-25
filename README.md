@@ -235,4 +235,8 @@ The tables are closed to Supabase's public API by row level security. Rate limit
 
 ## Forgotten passwords
 
-The app sends no email. Each account gets a one-time reset code at sign-up; only its hash is stored. Using it sets a new password, signs out every other device and issues a fresh code. If your database was made from `001_initial.sql`, also run `002_reset_code.sql`.
+The app sends no email. Each account gets a one-time reset code at sign-up; only its hash is stored. Using it sets a new password, signs out every other device and issues a fresh code. If your database was made from `001_initial.sql`, also run the later files in `migrations/`.
+
+## Sign in with Google
+
+Make an OAuth client of type "Web application" in Google Cloud, add the site's address as an authorised JavaScript origin, and set `GOOGLE_CLIENT_ID`. No client secret is needed: the page gets a signed note from Google and the server checks its signature, audience, issuer and expiry. Without the setting the button stays hidden.
