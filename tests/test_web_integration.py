@@ -91,6 +91,25 @@ def test_accounts(client) -> None:
     assert client.get("/api/v1/saved", headers={"Authorization": "Bearer nope"}).status_code == 401
 
 
+def test_forgot_password(client) -> None:
+    creds = {"email": "a@example.com", "password": "correct horse"}
+    made = client.post("/api/v1/auth/register", json=creds).json()
+    old, code = {"Authorization": "Bearer " + made["access_token"]}, made["reset_code"]
+    new = {"email": "A@example.com", "password": "battery staple", "code": code.lower().replace("-", " ")}
+
+    assert client.post("/api/v1/auth/reset", json={**new, "code": "WRONG"}).status_code == 400
+    assert client.post("/api/v1/auth/reset", json={**new, "email": "b@example.com"}).status_code == 400
+    assert client.get("/api/v1/me", headers=old).status_code == 200
+    done = client.post("/api/v1/auth/reset", json=new)
+    assert done.status_code == 200 and done.json()["reset_code"] != code
+
+    assert client.get("/api/v1/me", headers=old).status_code == 401  # other devices are signed out
+    assert client.get("/api/v1/me", headers={"Authorization": "Bearer " + done.json()["access_token"]}).status_code == 200
+    assert client.post("/api/v1/auth/login", json=creds).status_code == 401
+    assert client.post("/api/v1/auth/login", json={**creds, "password": "battery staple"}).status_code == 200
+    assert client.post("/api/v1/auth/reset", json=new).status_code == 400  # a code works once
+
+
 def test_people_only_see_their_own_things(client) -> None:
     a, b = sign_up(client, "a@example.com"), sign_up(client, "b@example.com")
     job = client.post("/api/v1/search", json={"query": "Python"}).json()["results"][0]["job"]["id"]

@@ -17,10 +17,22 @@ class Credentials(BaseModel):
     password: str = Field(min_length=10, max_length=72)
 
 
+class ResetIn(Credentials):
+    """`password` is the new one."""
+
+    code: str = Field(min_length=1, max_length=60)
+
+
 class Token(BaseModel):
     access_token: str
     token_type: str = "bearer"
     email: str
+
+
+class NewAccount(Token):
+    """The reset code is shown once. Only its hash is kept."""
+
+    reset_code: str
 
 
 class JobOut(BaseModel):

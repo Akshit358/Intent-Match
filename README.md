@@ -230,3 +230,7 @@ The second form deletes everything in the database it is given, so use a separat
 Optional: `ANTHROPIC_API_KEY` for rewrites and cover letters.
 
 The tables are closed to Supabase's public API by row level security. Rate limits are counted per server instance, so treat them as a speed bump, not a hard limit. There is no email verification or password reset yet.
+
+## Forgotten passwords
+
+The app sends no email. Each account gets a one-time reset code at sign-up; only its hash is stored. Using it sets a new password, signs out every other device and issues a fresh code. If your database was made from `001_initial.sql`, also run `002_reset_code.sql`.

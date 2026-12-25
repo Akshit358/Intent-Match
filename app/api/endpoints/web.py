@@ -23,6 +23,8 @@ from app.schemas.web import (
     Credentials,
     KitIn,
     LetterIn,
+    NewAccount,
+    ResetIn,
     ResumeIn,
     SavedOut,
     SavedSearchIn,
@@ -51,8 +53,7 @@ async def current_user(
     settings: Conf,
     creds: Annotated[Optional[HTTPAuthorizationCredentials], Depends(bearer)],
 ) -> User:
-    user_id = auth.read_token(creds.credentials, settings) if creds else None
-    user = await db.get(User, user_id) if user_id else None
+    user = await auth.user_from_token(creds.credentials, db, settings) if creds else None
     if user is None:
         raise HTTPException(401, "Please sign in")
     return user
@@ -71,17 +72,37 @@ Search = Annotated[SearchService, Depends(get_search)]
 # ---- accounts -------------------------------------------------------------
 
 
-@router.post("/auth/register", response_model=Token, status_code=201, tags=["accounts"])
+@router.post("/auth/register", response_model=NewAccount, status_code=201, tags=["accounts"])
 @limiter.limit("5/minute")
-async def register(request: Request, body: Credentials, db: Db, settings: Conf) -> Token:
-    user = User(email=body.email.lower(), password_hash=auth.hash_password(body.password))
+async def register(request: Request, body: Credentials, db: Db, settings: Conf) -> NewAccount:
+    code = auth.new_reset_code()
+    user = User(
+        email=body.email.lower(),
+        password_hash=auth.hash_password(body.password),
+        reset_code_hash=auth.hash_reset_code(code),
+    )
     db.add(user)
     try:
         await db.commit()
     except IntegrityError:
         await db.rollback()
         raise HTTPException(409, "That email already has an account") from None
-    return Token(access_token=auth.create_token(user.id, settings), email=user.email)
+    return NewAccount(access_token=auth.create_token(user, settings), email=user.email, reset_code=code)
+
+
+@router.post("/auth/reset", response_model=NewAccount, tags=["accounts"])
+@limiter.limit("5/minute")
+async def reset_password(request: Request, body: ResetIn, db: Db, settings: Conf) -> NewAccount:
+    """Swaps a reset code for a new password. Each code works once, so a new one comes back."""
+
+    user = await db.scalar(select(User).where(User.email == body.email.lower()).with_for_update())
+    if user is None or not auth.check_reset_code(body.code, user.reset_code_hash):
+        raise HTTPException(400, "That email and reset code don't match")
+    code = auth.new_reset_code()
+    user.password_hash = auth.hash_password(body.password)
+    user.reset_code_hash = auth.hash_reset_code(code)
+    await db.commit()
+    return NewAccount(access_token=auth.create_token(user, settings), email=user.email, reset_code=code)
 
 
 @router.post("/auth/login", response_model=Token, tags=["accounts"])
@@ -91,7 +112,7 @@ async def login(request: Request, body: Credentials, db: Db, settings: Conf) -> 
     if not auth.verify_password(body.password, user.password_hash if user else None):
         raise HTTPException(401, "Wrong email or password")
     assert user is not None
-    return Token(access_token=auth.create_token(user.id, settings), email=user.email)
+    return Token(access_token=auth.create_token(user, settings), email=user.email)
 
 
 @router.get("/me", tags=["accounts"])

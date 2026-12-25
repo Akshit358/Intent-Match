@@ -126,19 +126,36 @@
     const u = Backend.user();
     $("account").hidden = !Backend.accounts && !u;
     $("account").textContent = u ? (Backend.accounts ? "Sign out" : u.name) : "Sign in";
-    $("account").disabled = !Backend.accounts;
+    $("account").disabled = !Backend.accounts; $("account").toggleAttribute("data-in", !!u);
   }
-  let creating = false;
-  function mode(c) { creating = c; $("dlg-t").textContent = $("auth-go").textContent = c ? "Create an account" : "Sign in"; $("swap").textContent = c ? "I already have an account" : "Create an account"; $("pw").autocomplete = c ? "new-password" : "current-password"; $("err").textContent = c ? "Use at least 10 characters." : ""; }
-  function openAuth() { mode(false); $("dlg").showModal(); }
-  $("swap").onclick = () => mode(!creating); $("cancel").onclick = () => $("dlg").close();
-  $("dlg").addEventListener("close", () => { $("pw").value = ""; });
+  // The sign-in box does three jobs: login, register, and reset (new password with a reset code).
+  const BOX = {
+    login: { title: "Sign in", go: "Sign in", pw: "Password", swap: "Create an account", to: "register", hint: "" },
+    register: { title: "Create an account", go: "Create an account", pw: "Password", swap: "I already have an account", to: "login", hint: "Use at least 10 characters." },
+    reset: { title: "Set a new password", go: "Save new password", pw: "New password", swap: "Back to sign in", to: "login", hint: "Use at least 10 characters." },
+  };
+  let doing = "login";
+  function mode(m) {
+    doing = m; const b = BOX[m];
+    $("dlg-t").textContent = b.title; $("auth-go").textContent = b.go; $("pw-l").textContent = b.pw; $("swap").textContent = b.swap; $("err").textContent = b.hint;
+    $("pw").autocomplete = m === "login" ? "current-password" : "new-password";
+    $("forgot").hidden = m !== "login"; $("code-in").hidden = m !== "reset"; $("rc").required = m === "reset";
+  }
+  function openAuth() { mode("login"); $("auth").hidden = false; $("code-out").hidden = true; $("dlg").showModal(); }
+  function proceed() { const fn = after; after = null; if (fn) fn(); }
+  $("swap").onclick = () => mode(BOX[doing].to); $("forgot").onclick = () => mode("reset"); $("cancel").onclick = () => $("dlg").close();
+  $("code-copy").onclick = async () => { try { await navigator.clipboard.writeText($("code").textContent); $("code-copy").textContent = "Copied"; } catch { getSelection().selectAllChildren($("code")); } };
+  $("code-done").onclick = () => $("dlg").close();
+  // A stray Escape would lose the code for good.
+  $("dlg").addEventListener("cancel", (e) => { if (!$("code-out").hidden) e.preventDefault(); });
+  $("dlg").addEventListener("close", () => { $("pw").value = $("rc").value = ""; if ($("code").textContent) { $("code").textContent = ""; proceed(); } });
   $("auth").onsubmit = async (e) => {
     e.preventDefault(); $("auth-go").disabled = true;
     try {
-      await Backend[creating ? "register" : "login"]($("em").value, $("pw").value);
-      $("dlg").close(); account(); App.resetResume(); await loadSaved(); draw(); App.prepare().then(draw, () => {});
-      const fn = after; after = null; if (fn) fn();
+      const code = await Backend[doing]($("em").value, $("pw").value, $("rc").value);
+      if (code) { $("code").textContent = code; $("code-copy").textContent = "Copy code"; $("auth").hidden = true; $("code-out").hidden = false; } else $("dlg").close();
+      account(); App.resetResume(); await loadSaved(); draw(); App.prepare().then(draw, () => {});
+      if (!code) proceed();
     } catch (x) { $("err").textContent = x.message; } finally { $("auth-go").disabled = false; }
   };
   $("account").onclick = async () => { if (!Backend.user()) { after = null; return openAuth(); } await Backend.logout(); App.resetResume(); await loadSaved(); account(); view("search"); };
