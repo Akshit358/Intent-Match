@@ -49,3 +49,12 @@ def test_hosted_settings_need_no_secret_typed_by_hand(monkeypatch) -> None:
     assert s.app_env == "production" and len(s.jwt_secret) == 64 and "root" not in s.jwt_secret
     assert s.serverless and not s.auto_create_schema and s.redis_url == ""
     assert s.jwt_secret != Settings(postgres_url="postgres://u:p@h/db", supabase_jwt_secret="other", _env_file=None).jwt_secret
+
+
+def test_sector_comes_from_the_company_not_stray_words() -> None:
+    from app.services.company_boards import BOARDS, SECTORS, sectors
+
+    assert sectors("Airwallex", "We hire builders with founder-level energy. Private medical cover.") == ["finance"]
+    assert sectors("Q-CTRL", "You will work with the military.") == ["defence"]
+    assert sectors("Vercel", "energy") == []
+    assert {c for names in SECTORS.values() for c in names} <= {b[2] for b in BOARDS}

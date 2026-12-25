@@ -21,6 +21,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.infrastructure.models.job import FeedState, Job
+from app.domain.text_analysis import find_industries
 from app.services.embedding_service import EmbeddingService
 from app.services.job_feed import ad_hash, upsert
 
@@ -88,6 +89,22 @@ BOARDS: Final[list[tuple[str, str, str]]] = [
     ("greenhouse", "neo4j", "Neo4j"),
     ("greenhouse", "verkada", "Verkada"),
 ]
+# What each company does. Ads are a poor guide: "founder-level energy" and medical cover are in everyone's.
+SECTORS: Final[dict[str, list[str]]] = {
+    "energy": ["Kaluza", "Neara", "Octopus Energy"],
+    "finance": ["Airwallex", "Akuna Capital", "Block", "Eclipse Trading", "IMC Trading", "Netwealth", "Optiver", "Prospa", "Stripe", "VivCourt", "Xero"],
+    "health": ["Eucalyptus", "Mable"],
+    "e-commerce": ["Kogan", "THE ICONIC", "Who Gives A Crap"],
+    "defence": ["Palantir"],
+}
+
+
+def sectors(company: str, ad: str) -> list[str]:
+    known = [k for k, names in SECTORS.items() if company in names]
+    # People ask to avoid defence, so an ad that mentions it still counts.
+    return known + (["defence"] if "defence" not in known and "defence" in find_industries(ad) else [])
+
+
 URLS: Final[dict[str, str]] = {
     "greenhouse": "https://boards-api.greenhouse.io/v1/boards/{}/jobs?content=true",
     "lever": "https://api.lever.co/v0/postings/{}?mode=json",
@@ -216,6 +233,7 @@ async def read_board(client: httpx.AsyncClient, kind: str, slug: str, company: s
         return None
     for a in ads:
         a.update(source=f"{kind}:{slug}", source_id=str(a["source_id"]), company=company, location=australian_part(a["location"]))
+        a["industries"] = sectors(company, a["description"])
     return ads
 
 

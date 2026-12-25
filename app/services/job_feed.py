@@ -17,7 +17,7 @@ from app.domain import text_analysis as ta
 from app.infrastructure.models.job import Job, JobRequirement
 from app.services.embedding_service import EmbeddingService
 
-RULES_VERSION = 1
+RULES_VERSION = 2
 ADZUNA_URL = "https://api.adzuna.com/v1/api/jobs/au/search/{page}"
 
 
@@ -37,7 +37,7 @@ def enrich(raw: dict[str, Any]) -> dict[str, Any]:
 
     title, body = raw["title"].strip(), raw["description"].strip()
     everything = f"{title}\n{body}"
-    industries = ta.find_industries(everything)
+    industries = raw["industries"] if "industries" in raw else ta.find_industries(everything)
     return {
         "source": raw["source"],
         "source_id": str(raw["source_id"]),
