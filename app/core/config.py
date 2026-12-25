@@ -1,10 +1,27 @@
 """Application configuration via pydantic-settings."""
 
 from functools import lru_cache
+from pathlib import Path
 from typing import Literal, Optional
+import hashlib
+import hmac
+import os
+from urllib.parse import urlsplit, urlunsplit
 
 from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+BUNDLED_MODEL = Path(__file__).resolve().parents[2] / "model"
+
+
+def async_database_url(url: str) -> str:
+    """'postgres://…?sslmode=require' as hosts hand it out -> what SQLAlchemy + asyncpg want."""
+
+    parts = urlsplit(url)
+    if parts.scheme in ("postgres", "postgresql"):
+        return urlunsplit(("postgresql+asyncpg", parts.netloc, parts.path, "", ""))
+    return url
 
 
 class Settings(BaseSettings):
@@ -31,7 +48,13 @@ class Settings(BaseSettings):
         description="Async SQLAlchemy database URL.",
     )
 
-    redis_url: str = "redis://localhost:6379/0"
+    # The names Supabase's Vercel integration uses. They win over database_url and jwt_secret.
+    postgres_url: Optional[str] = None
+    supabase_jwt_secret: Optional[str] = None
+    auto_create_schema: bool = Field(default=True, description="Create tables at startup.")
+    feed_min_hours: float = Field(default=20, description="Least time between two job refreshes.")
+
+    redis_url: str = Field(default="redis://localhost:6379/0", description="Empty turns caching off.")
     redis_search_ttl_seconds: int = 300
     redis_embedding_ttl_seconds: int = 86_400
 
@@ -63,6 +86,28 @@ class Settings(BaseSettings):
     @classmethod
     def normalize_log_level(cls, v: str) -> str:
         return v.upper()
+
+    @model_validator(mode="after")
+    def fit_the_host(self) -> "Settings":
+        if os.getenv("VERCEL"):
+            self.app_env = "production"
+            self.auto_create_schema = False
+            if "REDIS_URL" not in os.environ:
+                self.redis_url = ""
+        if self.postgres_url:
+            self.database_url = self.postgres_url
+            # A login key of our own, made from a secret the host already keeps for us.
+            if self.jwt_secret.startswith("dev-only"):
+                root = self.supabase_jwt_secret or self.postgres_url
+                self.jwt_secret = hmac.new(root.encode(), b"intentmatch login tokens", hashlib.sha256).hexdigest()
+        self.database_url = async_database_url(self.database_url)
+        if not self.embedding_onnx_dir and (BUNDLED_MODEL / "model.onnx").exists():
+            self.embedding_onnx_dir = str(BUNDLED_MODEL)
+        return self
+
+    @property
+    def serverless(self) -> bool:
+        return self.postgres_url is not None
 
     @model_validator(mode="after")
     def require_real_secret_in_production(self) -> "Settings":

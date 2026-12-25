@@ -122,3 +122,40 @@ def test_resume_report_and_kit_are_private_and_deletable(client) -> None:
     assert client.delete("/api/v1/resume", headers=a).status_code == 204
     assert client.get("/api/v1/resume/report", headers=a).json() is None
     assert client.get(f"/api/v1/kits/{job}", headers=a).json() is None
+
+
+def test_daily_refresh_adds_updates_closes_and_cannot_be_repeated(client) -> None:
+    from app.core.config import get_settings
+    from app.infrastructure.database import create_engine, create_session_factory
+    from app.services.company_boards import refresh
+    from tests import test_company_boards as t
+
+    async def run(min_hours: float, boards: list) -> dict:
+        engine = create_engine(get_settings().database_url)
+        async with t.client() as c, create_session_factory(engine)() as s:
+            out = await refresh(s, FakeEmbeddings(), min_hours, client=c, boards=boards)
+        await engine.dispose()
+        return out
+
+    good, gone = [("greenhouse", "good", "G"), ("lever", "good", "L")], [("greenhouse", "missing", "G"), ("lever", "good", "L")]
+    first = asyncio.run(run(20, good))
+    assert first["added_or_changed"] == 2 and first["open_jobs"] == 4
+    assert asyncio.run(run(20, good)) == {"skipped": "ran recently"}
+    assert client.get("/api/v1/cron/refresh").json() == {"skipped": "ran recently"}
+    again = asyncio.run(run(-1, gone))
+    assert again["added_or_changed"] == 0 and again["open_jobs"] == 4  # an unreadable board closes nothing
+    saved, t.LEVER[:] = list(t.LEVER), []
+    try:
+        assert asyncio.run(run(-1, good))["closed"] == 1
+    finally:
+        t.LEVER[:] = saved
+    assert client.get("/api/v1/stats").json()["jobs"] == 3
+
+
+def test_deleting_an_account_removes_everything(client) -> None:
+    a = sign_up(client, "a@example.com")
+    job = client.post("/api/v1/search", json={"query": "Python"}).json()["results"][0]["job"]["id"]
+    client.put(f"/api/v1/saved/{job}", json={"status": "saved"}, headers=a)
+    assert client.delete("/api/v1/me", headers=a).status_code == 204
+    assert client.get("/api/v1/me", headers=a).status_code == 401
+    assert client.post("/api/v1/auth/login", json={"email": "a@example.com", "password": "correct horse"}).status_code == 401

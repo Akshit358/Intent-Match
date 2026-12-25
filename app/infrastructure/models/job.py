@@ -55,6 +55,10 @@ class Job(Base):
     level: Mapped[str] = mapped_column(String(16), nullable=False, default="mid")
     industries: Mapped[str] = mapped_column(Text, nullable=False, default="")
     citizens_only: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    active: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default="true", doc="False once the ad is taken down."
+    )
+    content_hash: Mapped[str] = mapped_column(String(64), nullable=False, default="", server_default="")
     needs: Mapped[list] = mapped_column(
         JSON, nullable=False, default=list, doc="Skills asked for: [{any: [...], kind: must|do|nice|other}]"
     )
@@ -81,3 +85,13 @@ class JobRequirement(Base):
     kind: Mapped[str] = mapped_column(String(8), nullable=False)
     text: Mapped[str] = mapped_column(Text, nullable=False)
     embedding: Mapped[list[float]] = mapped_column(Vector(384), nullable=False)
+
+
+class FeedState(Base):
+    """One row that says when the job refresh last ran, so it can't be run over and over."""
+
+    __tablename__ = "feed_state"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    summary: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)

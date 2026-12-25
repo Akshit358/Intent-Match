@@ -39,6 +39,7 @@ class JobOut(BaseModel):
     url: Optional[str]
     source: str
     snippet: str
+    open: bool = True
 
 
 class SearchIn(BaseModel):

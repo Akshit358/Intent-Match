@@ -48,6 +48,7 @@ def to_out(job: Job) -> JobOut:
         url=job.url,
         source=job.source,
         snippet=snippet(job.description),
+        open=job.active is not False,
     )
 
 
@@ -69,7 +70,7 @@ class SearchService:
 
         vector = await self._embeddings.embed_text(query)
         distance = Job.embedding.cosine_distance(vector)
-        clauses = []
+        clauses = [Job.active.is_(True)]
         if want["cities"]:
             clauses.append(or_(Job.city.in_(want["cities"]), Job.remote_policy == "remote"))
         if want["hide_citizens_only"]:

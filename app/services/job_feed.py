@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import re
 from datetime import date
 from typing import Any, Iterable, Optional
@@ -16,11 +17,19 @@ from app.domain import text_analysis as ta
 from app.infrastructure.models.job import Job, JobRequirement
 from app.services.embedding_service import EmbeddingService
 
+RULES_VERSION = 1
 ADZUNA_URL = "https://api.adzuna.com/v1/api/jobs/au/search/{page}"
 
 
 def embedding_text(title: str, tech: list[str], description: str) -> str:
     return f"{title}. {', '.join(tech)}. {' '.join(description.split())[:900]}"
+
+
+def ad_hash(raw: dict[str, Any]) -> str:
+    """Changes when the ad does, or when RULES_VERSION says the reading rules did."""
+
+    seen = [RULES_VERSION, raw["title"], raw["description"], raw.get("location"), raw.get("url"), raw.get("mode")]
+    return hashlib.sha256(repr(seen).encode()).hexdigest()
 
 
 def enrich(raw: dict[str, Any]) -> dict[str, Any]:
@@ -41,13 +50,15 @@ def enrich(raw: dict[str, Any]) -> dict[str, Any]:
         "posted_on": date.fromisoformat(raw["posted"][:10]) if raw.get("posted") else None,
         "salary": raw.get("salary"),
         "experience_years_max": ta.years_required(body),
-        "remote_policy": ta.job_work_mode(raw.get("location") or "", body),
+        "remote_policy": raw.get("mode") or ta.job_work_mode(raw.get("location") or "", body),
         "level": ta.job_level(title, body),
         "industries": ",".join(industries),
         "industry": industries[0] if industries else None,
         "tech_stack": ",".join(ta.find_tech(everything)),
         "citizens_only": ta.citizens_only(body),
         "needs": ra.tech_needs(title, body),
+        "active": True,
+        "content_hash": ad_hash(raw),
     }
 
 

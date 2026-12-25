@@ -16,12 +16,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 COPY requirements.txt .
 RUN pip install --upgrade pip && pip install -r requirements.txt
 
-# The same model sentence-transformers uses, in its published ONNX form (~90 MB)
-ENV EMBEDDING_ONNX_DIR=/app/model
-RUN mkdir -p model \
-    && curl -fsSL -o model/model.onnx https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2/resolve/main/onnx/model.onnx \
-    && curl -fsSL -o model/tokenizer.json https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2/resolve/main/tokenizer.json
-
+COPY model ./model
 COPY app ./app
 COPY frontend ./frontend
 COPY scripts ./scripts

@@ -17,7 +17,7 @@ from sqlalchemy.orm import selectinload
 from app.api.deps import get_app_settings, get_db
 from app.core.config import Settings
 from app.core.limiter import limiter
-from app.infrastructure.models.job import Job
+from app.infrastructure.models.job import FeedState, Job
 from app.infrastructure.models.user import ApplicationKit, Resume, SavedJob, SavedSearch, User
 from app.schemas.web import (
     Block,
@@ -35,6 +35,7 @@ from app.schemas.web import (
     WriteIn,
 )
 from app.services import auth_service as auth
+from app.services.company_boards import refresh
 from app.services.resume_service import ResumeService, job_facts
 from app.services.search_service import SearchService, to_out
 from app.services.writer_service import WriterService, WriterUnavailable
@@ -99,12 +100,22 @@ async def me(user: Me) -> dict[str, str]:
     return {"email": user.email}
 
 
+@router.delete("/me", status_code=204, tags=["accounts"])
+async def delete_me(user: Me, db: Db) -> Response:
+    """Deletes the account and, through the foreign keys, everything saved in it."""
+
+    await db.execute(delete(User).where(User.id == user.id))
+    await db.commit()
+    return Response(status_code=204)
+
+
 # ---- search ---------------------------------------------------------------
 
 
 @router.get("/stats", tags=["search"])
 async def stats(db: Db) -> dict[str, Any]:
-    count, newest = (await db.execute(select(func.count(Job.id), func.max(Job.created_at)))).one()
+    count = await db.scalar(select(func.count(Job.id)).where(Job.active.is_(True)))
+    newest = await db.scalar(select(FeedState.started_at).where(FeedState.id == 1))
     return {"jobs": count, "updated": newest, "writer": bool(get_app_settings().anthropic_api_key)}
 
 
@@ -272,3 +283,13 @@ async def write_letter(request: Request, job_id: uuid.UUID, body: LetterIn, user
         return {"letter": await writer.letter(await _job_for_writing(job_id, db), _plain(body.blocks), body.note)}
     except WriterUnavailable as exc:
         raise HTTPException(503, str(exc)) from None
+
+
+# ---- daily job refresh ----------------------------------------------------
+
+
+@router.get("/cron/refresh", tags=["jobs"])
+async def refresh_jobs(request: Request, db: Db, settings: Conf) -> dict[str, Any]:
+    """Called once a day by the host. Safe to be public: it does nothing if it ran recently."""
+
+    return await refresh(db, request.app.state.embedding_service, settings.feed_min_hours)

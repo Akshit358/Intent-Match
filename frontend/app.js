@@ -25,7 +25,7 @@
   }
   const when = (d) => (d ? "posted " + new Date(d + "T00:00").toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric" }) : "");
   const title = (j) => (link(j.url) ? `<a href="${esc(j.url)}" target="_blank" rel="noopener">${esc(j.title)}</a>` : esc(j.title));
-  const facts = (j) => [j.company, j.location, j.mode !== "unstated" && j.location.toLowerCase() !== j.mode ? j.mode : "", j.salary, when(j.posted)].filter(Boolean).map(esc).join(" · ");
+  const facts = (j) => [j.open === false ? "This ad has closed" : "", j.company, j.location, j.mode !== "unstated" && j.location.toLowerCase() !== j.mode ? j.mode : "", j.salary, when(j.posted)].filter(Boolean).map(esc).join(" · ");
 
   function card(h) {
     const j = h.job, on = saved.has(j.id);
@@ -89,8 +89,9 @@
   async function drawSaved() {
     if (!Backend.user()) {
       $("saved").innerHTML = `<div class="empty"><h2>Sign in to keep jobs</h2><p>Save jobs and track which ones you've applied for.</p><button class="btn hot" data-in>Sign in</button></div>`;
-      $("watches").innerHTML = ""; return;
+      $("watches").innerHTML = ""; $("forget").hidden = true; return;
     }
+    $("forget").hidden = !Backend.accounts;
     await loadSaved();
     $("saved").innerHTML = [...saved.values()].map(({ job: j, status }) => `<article class="job" data-id="${esc(j.id)}" style="grid-template-columns:minmax(0,1fr) auto"><div><h3>${title(j)}</h3><p class="who">${facts(j)}</p></div><div class="act" style="grid-column:auto"><select aria-label="Progress for ${esc(j.title)}">${STATUS.map((s) => `<option value="${s}"${s === status ? " selected" : ""}>${cap(s)}</option>`).join("")}</select><button class="btn" data-drop>Remove</button></div></article>`).join("")
       || `<div class="empty"><h2>No saved jobs yet</h2><p>Press Save on any result and it will show up here.</p></div>`;
@@ -104,6 +105,8 @@
     if (e.target.closest("[data-in]")) return needUser(() => guard(drawSaved));
     if (e.target.closest("[data-drop]")) guard(async () => { await Backend.unsave(e.target.closest(".job").dataset.id); await drawSaved(); });
   };
+  let sure = false;
+  $("forget").onclick = () => { if (!sure) { sure = true; $("forget").textContent = "Delete everything for good?"; return; } guard(async () => { await Backend.deleteAccount(); sure = false; $("forget").textContent = "Delete my account"; App.resetResume(); await loadSaved(); account(); view("search"); say("Your account and everything in it has been deleted."); }); };
   $("watches").onclick = (e) => {
     const row = e.target.closest(".watch"); if (!row) return;
     const w = $("watches")._rows.find((x) => String(x.id) === row.dataset.id);

@@ -38,7 +38,7 @@ class ResumeService:
 
         # The closest ads by overall meaning, then a careful look at each one.
         everything = await self._embeddings.embed_text(" ".join([*who["tech"], *(b["text"] for b in lines[:6])]) or text[:800])
-        stmt = select(Job).options(selectinload(Job.requirements)).order_by(Job.embedding.cosine_distance(everything)).limit(CANDIDATES)
+        stmt = select(Job).where(Job.active.is_(True)).options(selectinload(Job.requirements)).order_by(Job.embedding.cosine_distance(everything)).limit(CANDIDATES)
         jobs, matches = [], []
         for job in (await session.scalars(stmt)).all():
             facts = job_facts(job)

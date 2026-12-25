@@ -216,50 +216,17 @@ The second form deletes everything in the database it is given, so use a separat
 - Only the skills in `TECH_PATTERNS` are recognised, in both resumes and the check on AI suggestions. Always read a rewrite or letter before sending it.
 - Tables are created at startup. Add Alembic migrations before changing them on a live database.
 
-## Deployment
+## Live job feed
 
-- Run **Uvicorn** behind **nginx** or a managed load balancer; set `WORKERS` > 1 for CPU-bound embedding (consider a dedicated embedding service at scale).
-- Use managed **PostgreSQL** with **pgvector** and **Redis**.
-- Provide `DATABASE_URL` and `REDIS_URL` via secrets; never commit `.env`.
+`app/services/company_boards.py` reads the public Greenhouse, Lever and Ashby job boards of companies hiring in Australia. Once a day it adds new software jobs, updates changed ones and marks missing ones as closed. Each ad links back to the company. Add a company by adding a line to `BOARDS`.
 
----
+## Deployment (Vercel + Supabase)
 
-## Challenges Overcome
+1. Run the SQL in `migrations/` on a Supabase project.
+2. Import this repository in Vercel. `vercel.json` sets the region, time limit and daily job refresh.
+3. Connect the Supabase project with Supabase's Vercel integration. It sets `POSTGRES_URL` and `SUPABASE_JWT_SECRET`, and the app needs nothing else.
+4. Open `/api/v1/cron/refresh` once to load the first jobs.
 
-- **Cold-start latency** from sentence-transformers mitigated with **Redis** caching of embeddings and search payloads.
-- **Imprecise user text** handled with **hybrid** retrieval and explicit **metadata filters** to reduce false positives.
-- **Operational simplicity** for a portfolio: **CPU** embeddings, **single** embedding model end-to-end, clear extension points (swap model, add reranker).
+Optional: `ANTHROPIC_API_KEY` for rewrites and cover letters.
 
----
-
-## Key Learnings
-
-- **Vector search shines with structured filters** — pure kNN can drift without location/experience gates.
-- **Explainability** matters for trust: users accept scores when tied to **concrete overlaps**.
-- **Cache keys** must balance **stability** (same intent → same key) and **precision** (avoid over-broad hits).
-
----
-
-## Future Improvements
-
-- **Cross-encoder reranking** on the top 50 for sharper ordering.
-- **User feedback loop** (clicks, saves) for lightweight learning-to-rank.
-- **Dedicated inference** service with GPU batching and model versioning.
-- **Full Alembic migration history** checked in for all environments.
-- **Authn/z** and per-user rate limits for a public product.
-
----
-
-## Why This Project Demonstrates SEEK-Ready Skills
-
-- **Customer-centric problem framing**: bridges messy human intent and structured job data — aligned with marketplace products.
-- **Sound engineering trade-offs**: explains **why MiniLM**, **why pgvector + HNSW**, **why Redis**, and what you would do **at scale**.
-- **Reliability & safety**: validation, logging, rate limits, health checks — production-minded habits.
-- **Testing**: not only happy paths; includes edge cases and API failures.
-- **Clarity**: README and code structure communicate intent to **technical stakeholders** — a core graduate engineer skill at SEEK.
-
----
-
-## License
-
-MIT (portfolio use).
+The tables are closed to Supabase's public API by row level security. Rate limits are counted per server instance, so treat them as a speed bump, not a hard limit. There is no email verification or password reset yet.

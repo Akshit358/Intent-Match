@@ -36,3 +36,19 @@ class CacheService:
 
     async def delete(self, key: str) -> None:
         await self._client.delete(key)
+
+
+class NoCache:
+    """Stands in for Redis when none is set up: nothing is remembered."""
+
+    async def get(self, key: str) -> None:
+        return None
+
+    async def set(self, key: str, value: str, ex: Optional[int] = None) -> None:
+        return None
+
+    async def delete(self, key: str) -> None:
+        return None
+
+    async def aclose(self) -> None:
+        return None

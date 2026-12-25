@@ -24,7 +24,7 @@ const Backend = (() => {
   return {
     accounts: true,
     user: () => login && { name: login.email },
-    async start() { if (login) await call("GET", "/me").catch(() => {}); const s = await call("GET", "/stats"); writer = s.writer; return `${s.jobs} job ads in the database.`; },
+    async start() { if (login) await call("GET", "/me").catch(() => {}); const s = await call("GET", "/stats"); writer = s.writer; return `${s.jobs} open software jobs in Australia, taken from companies' own careers pages${s.updated ? " and last checked " + new Date(s.updated).toLocaleDateString("en-AU", { day: "numeric", month: "long" }) : ""}.`; },
     search: (query, hideCitizensOnly) => call("POST", "/search", { query, hide_citizens_only: hideCitizensOnly, limit: 50 }),
     login: (e, p) => sign("login", e, p), register: (e, p) => sign("register", e, p), logout: async () => keep(null),
     saved: () => call("GET", "/saved"),
@@ -33,6 +33,7 @@ const Backend = (() => {
     searches: () => call("GET", "/searches"),
     keepSearch: (query) => call("POST", "/searches", { query }),
     seenSearch: (id) => call("POST", `/searches/${id}/seen`),
+    deleteAccount: async () => { await call("DELETE", "/me"); keep(null); },
     canWrite: () => writer,
     report: (level) => call("GET", "/resume/report" + (level ? "?level=" + level : "")),
     putResume: (filename, text) => call("PUT", "/resume", { filename: filename.slice(0, 200), text }),

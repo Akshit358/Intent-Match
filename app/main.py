@@ -22,7 +22,7 @@ from app.core.limiter import limiter
 from app.core.logging_config import configure_logging
 from app.infrastructure.database import Base, create_engine, create_session_factory
 from app.infrastructure.models import user as _user_models  # noqa: F401  (registers tables)
-from app.services.cache_service import CacheService
+from app.services.cache_service import CacheService, NoCache
 from app.services.embedding_service import EmbeddingService
 from app.services.intent_extraction_service import IntentExtractionService
 from app.services.matching_service import MatchingService
@@ -59,17 +59,18 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     configure_logging()
     settings = get_settings()
 
-    engine = create_engine(settings.database_url)
+    engine = create_engine(settings.database_url, pooled_by_host=settings.serverless)
     session_factory = create_session_factory(engine)
 
-    redis_client = Redis.from_url(settings.redis_url, decode_responses=True)
+    redis_client = Redis.from_url(settings.redis_url, decode_responses=True) if settings.redis_url else NoCache()
 
     embedding_service = EmbeddingService(settings)
     cache_service = CacheService(settings, redis_client)
     intent_service = IntentExtractionService(embedding_service)
     matching_service = MatchingService(settings, embedding_service, cache_service)
 
-    await _init_schema(engine, session_factory)
+    if settings.auto_create_schema:
+        await _init_schema(engine, session_factory)
 
     app.state.engine = engine
     app.state.session_factory = session_factory

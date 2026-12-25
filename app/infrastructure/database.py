@@ -16,6 +16,7 @@ from __future__ import annotations
 
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from uuid import uuid4
 
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
@@ -24,14 +25,31 @@ from sqlalchemy.ext.asyncio import (
     create_async_engine,
 )
 from sqlalchemy.orm import DeclarativeBase
+from sqlalchemy.pool import NullPool
 
 
 class Base(DeclarativeBase):
     """Declarative base for ORM models."""
 
 
-def create_engine(database_url: str) -> AsyncEngine:
-    """Create async engine with sane pool defaults for API workloads."""
+def create_engine(database_url: str, *, pooled_by_host: bool = False) -> AsyncEngine:
+    """Create async engine with sane pool defaults for API workloads.
+
+    `pooled_by_host` is for a transaction pooler such as Supabase's: it already
+    shares connections, and it can't keep prepared statements between queries.
+    """
+
+    if pooled_by_host:
+        return create_async_engine(
+            database_url,
+            poolclass=NullPool,
+            connect_args={
+                "ssl": "require",
+                "statement_cache_size": 0,
+                "prepared_statement_cache_size": 0,
+                "prepared_statement_name_func": lambda: f"__im_{uuid4()}__",
+            },
+        )
 
     return create_async_engine(
         database_url,
