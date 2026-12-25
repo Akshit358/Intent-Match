@@ -1,5 +1,7 @@
 # IntentMatch — AI-Powered Job Intent Explorer
 
+**Live: https://intentmatch.vercel.app**
+
 **IntentMatch** is a graduate portfolio backend that turns natural-language career intent into structured signals and **semantic job matches**. It demonstrates how modern retrieval (pgvector + embeddings), light NLP (rule-based + semantic labelling), caching, and API design come together to solve a real problem: **helping candidates find roles that match what they *mean*, not just keywords they type**.
 
 ---
@@ -222,14 +224,14 @@ The second form deletes everything in the database it is given, so use a separat
 
 ## Deployment (Vercel + Supabase)
 
-1. Run the SQL in `migrations/` on a Supabase project.
+1. Run the SQL files in `migrations/`, in order, on a Supabase project.
 2. Import this repository in Vercel. `vercel.json` sets the region, time limit and daily job refresh.
 3. Connect the Supabase project with Supabase's Vercel integration. It sets `POSTGRES_URL` and `SUPABASE_JWT_SECRET`, and the app needs nothing else.
 4. Open `/api/v1/cron/refresh` once to load the first jobs.
 
 Optional: `ANTHROPIC_API_KEY` for rewrites and cover letters.
 
-The tables are closed to Supabase's public API by row level security. Rate limits are counted per server instance, so treat them as a speed bump, not a hard limit. There is no email verification or password reset yet.
+The tables are closed to Supabase's public API by row level security. Rate limits are counted per server instance, so treat them as a speed bump, not a hard limit. There is no email verification yet.
 
 ## Forgotten passwords
 
