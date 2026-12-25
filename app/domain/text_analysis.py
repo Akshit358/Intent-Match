@@ -228,15 +228,19 @@ def parse_query(text: str) -> dict:
         mode = "hybrid"
     elif re.search(QUERY_REMOTE, wanted, re.I):
         mode = "remote"
+    avoid = [lv for p, lv in QUERY_LEVELS if re.search(p, negated, re.I)]
+    levels = [lv for p, lv in QUERY_LEVELS if re.search(p, wanted, re.I)]
+    if set(levels) & {"graduate", "junior"}:  # both mean "at the start of a career"
+        levels = [lv for lv in LEVELS if (lv in levels or lv in ("graduate", "junior")) and lv not in avoid]
     return {
-        "levels": [lv for p, lv in QUERY_LEVELS if re.search(p, wanted, re.I)],
+        "levels": levels,
         "tech": find_tech(wanted),
         "cities": find_cities(wanted),
         "mode": mode,
         "industries": industries(wanted),
         "avoid_industries": industries(negated),
         "avoid_tech": find_tech(negated),
-        "avoid_levels": [lv for p, lv in QUERY_LEVELS if re.search(p, negated, re.I)],
+        "avoid_levels": avoid,
         "hide_citizens_only": non_citizen,
     }
 
@@ -253,6 +257,16 @@ WEIGHTS: Final[dict[str, float]] = {
     "mode": 0.08,
 }
 LEVEL_FIT: Final[list[float]] = [1.0, 0.6, 0.15, 0.0]
+
+
+def level_unstated(job: dict) -> bool:
+    """'mid' is also the guess when neither the title nor the ad gives any clue."""
+
+    return job["level"] == "mid" and job.get("years") is None
+
+
+def wrong_level(job: dict, want: dict) -> bool:
+    return bool(want["levels"]) and job["level"] not in want["levels"]
 
 
 def is_excluded(job: dict, want: dict) -> bool:
@@ -303,8 +317,12 @@ def explain(job: dict, want: dict, parts: dict) -> dict:
     if "level" in parts:
         if parts["level"] == 1.0:
             good.append(f"{job['level']} level")
+        elif level_unstated(job):
+            check.append("ad doesn't say how much experience it wants")
         else:
             check.append(f"looks like a {job['level']}-level role")
+        if job.get("years") and set(want["levels"]) & {"graduate", "junior"}:
+            check.append(f"asks for {job['years']} {'year' if job['years'] == 1 else 'years'} of experience")
     if want["cities"]:
         if job["city"] in want["cities"]:
             good.append(f"in {job['city']}")

@@ -21,9 +21,9 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.infrastructure.models.job import FeedState, Job
-from app.domain.text_analysis import find_industries
+from app.domain.text_analysis import find_industries, job_level
 from app.services.embedding_service import EmbeddingService
-from app.services.job_feed import ad_hash, upsert
+from app.services.job_feed import ad_hash, fetch_adzuna, upsert
 
 logger = logging.getLogger(__name__)
 
@@ -120,6 +120,27 @@ SOFTWARE: Final = re.compile(
     re.I,
 )
 NOT_SOFTWARE: Final = re.compile(r"\bsales\b|\baccount\b|\bmarketing\b|\brecruit\w*|\btalent\b|\bcounsel\b|\bfield service\b", re.I)
+
+
+# Company boards are mostly senior roles, so the early-career ones come from Adzuna, which gathers other job sites.
+EARLY: Final[list[str]] = ["graduate software", "junior software", "junior developer", "graduate developer", "entry level developer"]
+ADZUNA_HOURS: Final = 6  # five calls a time, which stays well inside the free allowance
+
+
+async def early_career(client: httpx.AsyncClient, keys: tuple[str, str]) -> Optional[list[dict[str, Any]]]:
+    """Graduate and junior software ads from the last month, or None if Adzuna couldn't be read."""
+
+    out: dict[str, dict[str, Any]] = {}
+    try:
+        for what in EARLY:
+            for ad in await fetch_adzuna(client, *keys, what, max_days=30):
+                title = ad["title"]
+                if SOFTWARE.search(title) and not NOT_SOFTWARE.search(title) and job_level(title, ad["description"]) in ("graduate", "junior"):
+                    out[str(ad["source_id"])] = {**ad, "source_id": str(ad["source_id"])}
+    except (httpx.HTTPError, RuntimeError, ValueError, KeyError, TypeError) as exc:
+        logger.warning("adzuna failed: %s", type(exc).__name__)
+        return None
+    return list(out.values())
 
 
 class _Text(HTMLParser):
@@ -258,7 +279,10 @@ async def refresh(
     client: Optional[httpx.AsyncClient] = None,
     seconds: float = 200,
     boards: list[tuple[str, str, str]] = BOARDS,
+    adzuna: Optional[tuple[str, str]] = None,
 ) -> dict[str, Any]:
+    before = await session.scalar(select(FeedState.summary).where(FeedState.id == 1)) or {}
+    adzuna_at = before.get("adzuna_at", 0)
     if not await _claim(session, min_hours):
         return {"skipped": "ran recently"}
     deadline = time.monotonic() + seconds
@@ -271,6 +295,13 @@ async def refresh(
     web = client or httpx.AsyncClient(timeout=25, follow_redirects=True, headers={"User-Agent": "IntentMatch job search"})
     try:
         found = await asyncio.gather(*(read(b) for b in boards))
+        if adzuna and time.time() - adzuna_at > ADZUNA_HOURS * 3600:
+            early = await early_career(web, adzuna)
+            if early is not None:
+                adzuna_at = time.time()
+                have = {(a["company"].lower(), a["title"].strip().lower()) for ads in found for a in ads or []}
+                early = [a for a in early if ((a["company"] or "").lower(), a["title"].strip().lower()) not in have]
+                boards, found = [*boards, ("adzuna", "", "")], [*found, early]
     finally:
         if client is None:
             await web.aclose()
@@ -280,7 +311,7 @@ async def refresh(
     for (kind, slug, _), ads in zip(boards, found):
         if ads is None:
             continue  # couldn't be read today: keep what we have
-        source, live = f"{kind}:{slug}", {a["source_id"] for a in ads}
+        source, live = f"{kind}:{slug}".rstrip(":"), {a["source_id"] for a in ads}
         todo += [a for a in ads if known.get((source, a["source_id"])) != (ad_hash(a), True)]
         res = await session.execute(
             update(Job).where(Job.source == source, Job.active.is_(True), Job.source_id.not_in(live)).values(active=False)
@@ -295,6 +326,7 @@ async def refresh(
 
     summary = {
         "boards": {f"{k}:{s}": None if ads is None else len(ads) for (k, s, _), ads in zip(boards, found)},
+        "adzuna_at": adzuna_at,
         "added_or_changed": done,
         "closed": closed,
         "left_for_next_run": len(todo),

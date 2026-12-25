@@ -53,6 +53,7 @@ main{padding-block:22px 60px}
 .sc.v-apply{color:var(--hot)}.sc.v-stretch,.sc.v-blocked{color:var(--soft)}.sc small{font-weight:600}.less{font-size:18px;color:var(--soft);padding:26px 0 12px}
 .job h3{font-size:20px;line-height:1.2}.job h3 a{color:inherit;text-decoration-thickness:1px;text-underline-offset:4px}
 .who{color:var(--soft);margin:3px 0 8px}
+.adz{display:inline-flex;align-items:center;justify-content:center;min-width:116px;min-height:24px;padding:0 8px;margin:0 0 8px;border:1px solid var(--line);border-radius:4px;color:var(--ink);font-size:14px;font-weight:600;text-decoration:none}
 .why{margin:0 0 8px;padding:0;list-style:none}.why li{padding-left:22px;position:relative}
 .why li::before{content:"";position:absolute;left:2px;top:.45em;width:11px;height:6px;border:solid var(--blue);border-width:0 0 2px 2px;transform:rotate(-45deg)}
 .why li.c::before{border:0;width:8px;height:8px;border-radius:50%;background:var(--hot);transform:none;left:4px;top:.5em}
@@ -89,6 +90,7 @@ a.btn,label.btn{display:inline-flex;align-items:center;text-decoration:none;curs
   <div class="read" id="read"></div>
   <div class="tools"><h2 id="count">Loading jobs…</h2><label for="age" id="age-l" hidden>Posted</label><select id="age" class="sel" hidden></select><label><input type="checkbox" id="cit"> Hide citizen-only jobs</label><button class="btn" id="keep">Keep this search</button><button class="btn" id="live" hidden>Check Indeed now</button></div>
   <button class="link" id="add-resume" hidden>Add your resume to see how well you fit each job</button><div id="list"></div>
+  <button class="link" id="vague" hidden></button>
   <button class="btn" id="more" hidden>Show more</button>
  </section>
  <section id="v-resume" hidden><div id="r-body"></div></section>

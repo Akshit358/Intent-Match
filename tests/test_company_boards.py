@@ -58,3 +58,16 @@ def test_sector_comes_from_the_company_not_stray_words() -> None:
     assert sectors("Q-CTRL", "You will work with the military.") == ["defence"]
     assert sectors("Vercel", "energy") == []
     assert {c for names in SECTORS.values() for c in names} <= {b[2] for b in BOARDS}
+
+
+async def test_adzuna_only_keeps_early_career_software() -> None:
+    from app.services.company_boards import early_career
+
+    def ad(i, title, text="Great team."):
+        return {"id": i, "title": title, "company": {"display_name": "Co"}, "location": {"display_name": "Melbourne"}, "description": text, "created": "2026-12-20T01:00:00Z", "redirect_url": "https://a/1"}
+
+    ads = [ad(1, "Graduate Software Engineer"), ad(2, "Senior Software Developer"), ad(3, "Junior Sales Developer"), ad(4, "Junior Web Developer"), ad(5, "Graduate Nurse")]
+    async with httpx.AsyncClient(transport=httpx.MockTransport(lambda r: httpx.Response(200, json={"results": ads}))) as c:
+        assert [a["source_id"] for a in await early_career(c, ("i", "k"))] == ["1", "4"]
+    async with httpx.AsyncClient(transport=httpx.MockTransport(lambda r: httpx.Response(429))) as c:
+        assert await early_career(c, ("i", "k")) is None

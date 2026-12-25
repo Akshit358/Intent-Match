@@ -8,12 +8,14 @@ const Engine = (() => {
   const jobCity = (loc) => cities(loc)[0] || RULES.stateCity[(loc.match(/\b(VIC|NSW|QLD|WA|SA|ACT|TAS|NT)\b/) || [])[1]] || null;
   const titleLevel = (t) => (/\bgrad(?:uate|udate)?s?\b|\bintern(?:ship)?\b|\bundergraduate\b/i.test(t) ? "graduate" : /\b(senior|sr|lead|principal|staff|head|manager)\b/i.test(t) ? "senior" : /\b(junior|jr|entry|associate)\b/i.test(t) ? "junior" : "mid");
 
+  const early = (l, no) => (l.some((x) => x === "graduate" || x === "junior") ? RULES.levels.filter((x) => (l.includes(x) || x === "graduate" || x === "junior") && !no.includes(x)) : l);
+
   function parse(text) {
     text = text.replace(/\u2019/g, "'");
     const neg = new RegExp(RULES.negation, "gi");
     const no = [...text.matchAll(neg)].map((m) => m[1]).join(" ; "), yes = text.replace(neg, " ");
     return {
-      levels: levels(yes), tech: findTech(yes), cities: cities(yes),
+      levels: early(levels(yes), levels(no)), tech: findTech(yes), cities: cities(yes),
       mode: hit(RULES.hybrid, yes) ? "hybrid" : hit(RULES.remote, yes) ? "remote" : null,
       industries: pick(RULES.queryIndustry, yes), avoid_industries: pick(RULES.queryIndustry, no),
       avoid_tech: findTech(no), avoid_levels: levels(no), hide_citizens_only: hit(RULES.nonCitizen, text),
@@ -22,7 +24,7 @@ const Engine = (() => {
   const meets = (a, b) => a.some((x) => b.includes(x));
   const excluded = (j, w) =>
     (w.cities.length && j.mode !== "remote" && !w.cities.includes(j.city)) || (w.hide_citizens_only && j.citizens_only) ||
-    meets(w.avoid_industries, j.industries) || w.avoid_levels.includes(j.level) || meets(w.avoid_tech, findTech(j.title));
+    meets(w.avoid_industries, j.industries) || w.avoid_levels.includes(j.level) || (w.levels.length && !w.levels.includes(j.level)) || meets(w.avoid_tech, findTech(j.title));
 
   function score(j, w, sim) {
     const p = { meaning: Math.max(0, Math.min(1, (sim - 0.1) / 0.5)) }, L = RULES.levels;

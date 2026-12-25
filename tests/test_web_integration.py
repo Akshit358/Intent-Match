@@ -135,6 +135,36 @@ def test_posted_filter(client) -> None:
     assert ask(0).get("detail")
 
 
+def test_level_is_a_filter(client) -> None:
+    from app.infrastructure.database import create_engine, create_session_factory
+    from app.services.job_feed import upsert
+
+    more = [
+        {"source": "t", "source_id": "3", "title": "Senior Software Engineer", "company": "Big Co", "location": "Sydney", "description": "8 years of experience."},
+        {"source": "t", "source_id": "4", "title": "Software Engineer", "company": "Mid Co", "location": "Sydney", "description": "4+ years of experience."},
+        {"source": "t", "source_id": "5", "title": "Software Engineer", "company": "New Co", "location": "Sydney", "description": "1 year of experience."},
+    ]
+
+    async def add() -> None:
+        engine = create_engine(DB)
+        async with create_session_factory(engine)() as s:
+            await upsert(s, FakeEmbeddings(), more)
+        await engine.dispose()
+
+    asyncio.run(add())
+
+    def ask(query: str, **extra) -> tuple:
+        r = client.post("/api/v1/search", json={"query": query, **extra}).json()
+        return {h["job"]["company"] for h in r["results"]}, r["unstated"], r
+
+    found, unstated, r = ask("Entry level software engineer job")
+    assert found == {"Solar Co", "New Co"} and unstated == 1
+    assert any("asks for 1 year of experience" in h["check"] for h in r["results"])
+    assert ask("Entry level software engineer job", include_unstated=True)[0] == {"Solar Co", "New Co", "Def Co"}
+    assert ask("senior software engineer")[0] == {"Big Co"}
+    assert len(ask("software engineer")[0]) == 5
+
+
 def test_google_sign_in(client, monkeypatch) -> None:
     import time
 

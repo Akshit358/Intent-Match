@@ -26,11 +26,13 @@
   const title = (j) => (link(j.url) ? `<a href="${esc(j.url)}" target="_blank" rel="noopener">${esc(j.title)}</a>` : esc(j.title));
   const facts = (j) => [j.open === false ? "This ad has closed" : "", j.company, j.location, j.mode !== "unstated" && j.location.toLowerCase() !== j.mode ? j.mode : "", j.salary, when(j.posted, j.posted_at)].filter(Boolean).map(esc).join(" · ");
 
+  // Adzuna asks for its name, linked, on every ad that comes from it.
+  const credit = (j) => (j.source === "adzuna" ? `<a class="adz" href="https://www.adzuna.com.au/" target="_blank" rel="noopener">Jobs by Adzuna</a>` : "");
   function card(h) {
     const j = h.job, on = saved.has(j.id);
     const fit = App.fits.get(j.id), good = h.good.filter((g) => !g.startsWith("very close"));
     return `<article class="job" data-id="${esc(j.id)}">${scoreOf(fit)}
-<div><h3>${title(j)}</h3><p class="who">${facts(j)}</p>
+<div><h3>${title(j)}</h3><p class="who">${facts(j)}</p>${credit(j)}
 <ul class="why">${good.map((g) => `<li>${esc(cap(g))}</li>`).join("")}${h.check.map((g) => `<li class="c">${esc(cap(g))}</li>`).join("")}${fit?.missing.length ? `<li class="c">You're missing: ${esc(fit.missing.slice(0, 4).join(", "))}</li>` : ""}</ul>
 <details><summary>More about this job</summary><p>${esc(j.snippet)}</p>${j.tech.length ? `<p>Mentions: ${esc(j.tech.join(", "))}</p>` : ""}</details></div>
 <div class="act"><button class="btn" data-save aria-pressed="${on}">${on ? "Saved" : "Save"}</button></div></article>`;
@@ -44,18 +46,21 @@
     $("more").hidden = results.length <= shown;
   }
 
+  let vague = false;
   async function search(live) {
     const q = $("q").value.trim();
     if (q.length < 3) return say("Type a few words about the job you want.");
     const mine = ++turn;
+    if (q !== lastQuery) vague = false;
     lastQuery = q; shown = 10; say("");
     $("count").textContent = live ? "Asking Indeed…" : "Searching…"; $("go").disabled = true;
     try {
-      const r = await Backend.search(q, $("cit").checked, live, +$("age").value);
+      const r = await Backend.search(q, $("cit").checked, live, +$("age").value, vague);
       if (mine !== turn) return;
       results = r.results; chips(r.understood);
       $("count").textContent = r.total === 1 ? "1 job fits" : `${r.total} jobs fit`;
       if (r.note) say(r.note);
+      $("vague").hidden = !r.unstated; $("vague").textContent = vague ? "Hide jobs that don't say how much experience they want" : `Also show ${r.unstated} ${r.unstated === 1 ? "job that doesn't" : "jobs that don't"} say how much experience they want`;
       if (r.ages) { const d = $("age").value; $("age").innerHTML = ageOptions((n) => r.ages[n] ?? 0, d); $("age").hidden = $("age-l").hidden = false; }
       if (!r.total && $("age").value) say(`Nothing that fits was posted in the ${AGES.find(([d]) => d === +$("age").value)[1]}. Try a longer time.`);
       else if (!r.total) say("Nothing fits all of that. Try removing the city or something you're avoiding.");
@@ -72,7 +77,7 @@
     if (Backend.user()) for (const s of await Backend.saved()) saved.set(s.job.id, s);
     $("saved-n").textContent = saved.size || "";
   }
-  window.App = { ageOptions, within, $, esc, cap, say, needUser, guard: (fn) => guard(fn), title, facts, view: (v) => view(v), loadSaved, fits: new Map(), hasResume: () => App.fits.size > 0, scoreOf: (f) => scoreOf(f), onResume() {}, resetResume() {}, async prepare() {} };
+  window.App = { credit, ageOptions, within, $, esc, cap, say, needUser, guard: (fn) => guard(fn), title, facts, view: (v) => view(v), loadSaved, fits: new Map(), hasResume: () => App.fits.size > 0, scoreOf: (f) => scoreOf(f), onResume() {}, resetResume() {}, async prepare() {} };
   async function guard(fn) { try { await fn(); } catch (e) { if (e.status === 401) { account(); needUser(fn); } else say(e.message); } }
 
   $("list").onclick = (e) => {
@@ -94,7 +99,7 @@
     }
     $("forget").hidden = !Backend.accounts;
     await loadSaved();
-    $("saved").innerHTML = [...saved.values()].map(({ job: j, status }) => `<article class="job" data-id="${esc(j.id)}" style="grid-template-columns:minmax(0,1fr) auto"><div><h3>${title(j)}</h3><p class="who">${facts(j)}</p></div><div class="act" style="grid-column:auto"><select aria-label="Progress for ${esc(j.title)}">${STATUS.map((s) => `<option value="${s}"${s === status ? " selected" : ""}>${cap(s)}</option>`).join("")}</select><button class="btn" data-drop>Remove</button></div></article>`).join("")
+    $("saved").innerHTML = [...saved.values()].map(({ job: j, status }) => `<article class="job" data-id="${esc(j.id)}" style="grid-template-columns:minmax(0,1fr) auto"><div><h3>${title(j)}</h3><p class="who">${facts(j)}</p>${credit(j)}</div><div class="act" style="grid-column:auto"><select aria-label="Progress for ${esc(j.title)}">${STATUS.map((s) => `<option value="${s}"${s === status ? " selected" : ""}>${cap(s)}</option>`).join("")}</select><button class="btn" data-drop>Remove</button></div></article>`).join("")
       || `<div class="empty"><h2>No saved jobs yet</h2><p>Press Save on any result and it will show up here.</p></div>`;
     const ws = await Backend.searches();
     $("watches").innerHTML = ws.map((w) => `<div class="watch" data-id="${esc(w.id)}"><span>${esc(w.query)}</span>${w.new_count ? `<strong>${w.new_count} new</strong>` : `<span class="note" style="flex:none">nothing new</span>`}<button class="link" data-run>Search again</button><button class="link" data-del>Remove</button></div>`).join("")
@@ -182,6 +187,7 @@
   $("cit").onchange = $("age").onchange = () => search();
   $("add-resume").onclick = () => view("resume");
   $("more").onclick = () => { shown += 10; draw(); };
+  $("vague").onclick = () => { vague = !vague; search(); };
   $("live").onclick = () => search(true);
   $("keep").onclick = () => needUser(() => guard(async () => { await Backend.keepSearch(lastQuery); say("Kept. You'll find it under Saved jobs, with a count of new matches."); }));
 

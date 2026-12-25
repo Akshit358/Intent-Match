@@ -116,13 +116,15 @@ def from_adzuna(item: dict[str, Any]) -> dict[str, Any]:
 
 
 async def fetch_adzuna(
-    client: httpx.AsyncClient, app_id: str, app_key: str, what: str, where: str = "", pages: int = 1
+    client: httpx.AsyncClient, app_id: str, app_key: str, what: str, where: str = "", pages: int = 1, max_days: int = 0
 ) -> list[dict[str, Any]]:
     ads: list[dict[str, Any]] = []
     for page in range(1, pages + 1):
         params = {"app_id": app_id, "app_key": app_key, "what": what, "results_per_page": 50}
         if where:
             params["where"] = where
+        if max_days:
+            params |= {"max_days_old": max_days, "sort_by": "date"}
         res = await client.get(ADZUNA_URL.format(page=page), params=params, timeout=30)
         if res.status_code != 200:
             # Never include the request URL: it carries the key.

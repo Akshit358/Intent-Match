@@ -41,6 +41,7 @@ def to_out(job: Job) -> JobOut:
         city=job.city,
         mode=job.remote_policy,
         level=job.level,
+        years=job.experience_years_max,
         tech=split(job.tech_stack),
         industries=split(job.industries),
         citizens_only=job.citizens_only,
@@ -67,6 +68,7 @@ class SearchService:
         limit: int = 20,
         added_after: Optional[datetime] = None,
         posted_within_days: Optional[int] = None,
+        include_unstated: bool = False,
     ) -> SearchOut:
         want = ta.parse_query(query)
         want["hide_citizens_only"] = want["hide_citizens_only"] or hide_citizens_only
@@ -87,20 +89,28 @@ class SearchService:
             stmt = stmt.where(and_(*clauses))
 
         hits: list[SearchHit] = []
+        unstated: list[SearchHit] = []
         for job, dist in (await session.execute(stmt)).all():
             out = to_out(job)
             facts = out.model_dump()
             if ta.is_excluded(facts, want):
                 continue
+            other = ta.wrong_level(facts, want)
+            if other and not ta.level_unstated(facts):
+                continue
             scored = ta.score_job(facts, want, 1.0 - float(dist))
-            hits.append(SearchHit(job=out, **scored, **ta.explain(facts, want, scored["parts"])))
+            (unstated if other else hits).append(SearchHit(job=out, **scored, **ta.explain(facts, want, scored["parts"])))
+        if include_unstated:
+            hits += unstated
         hits.sort(key=lambda h: h.score, reverse=True)
 
-        def newer_than(days: int) -> list[SearchHit]:
+        def newer_than(hits: list[SearchHit], days: int) -> list[SearchHit]:
             since = datetime.now(timezone.utc) - timedelta(days=days)
             return [h for h in hits if h.job.posted_at and h.job.posted_at >= since]
 
-        ages = {days: len(newer_than(days)) for days in POSTED_WITHIN}
+        ages = {days: len(newer_than(hits, days)) for days in POSTED_WITHIN}
         if posted_within_days:
-            hits = newer_than(posted_within_days)
-        return SearchOut(understood=want, total=len(hits), ages=ages, results=hits[:limit])
+            hits, held = newer_than(hits, posted_within_days), newer_than(unstated, posted_within_days)
+        else:
+            held = unstated
+        return SearchOut(understood=want, total=len(hits), ages=ages, unstated=len(held), results=hits[:limit])

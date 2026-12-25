@@ -14,7 +14,7 @@ def job(**over) -> dict:
 
 def test_parse_separates_wants_from_avoids() -> None:
     w = ta.parse_query("Graduate Python job in Melbourne, some days remote, renewable energy, no defence")
-    assert (w["levels"], w["tech"], w["cities"], w["mode"]) == (["graduate"], ["Python"], ["Melbourne"], "hybrid")
+    assert (w["levels"], w["tech"], w["cities"], w["mode"]) == (["graduate", "junior"], ["Python"], ["Melbourne"], "hybrid")
     assert w["industries"] == ["energy"] and w["avoid_industries"] == ["defence"]
 
 
@@ -56,3 +56,10 @@ def test_better_fit_scores_higher_and_unasked_things_do_not_count() -> None:
     w = ta.parse_query("graduate Python")
     assert ta.score_job(job(level="graduate"), w, 0.4)["score"] > ta.score_job(job(level="senior"), w, 0.4)["score"]
     assert set(ta.score_job(job(), w, 0.4)["parts"]) == {"meaning", "skills", "level"}
+
+
+def test_early_career_words_cover_graduate_and_junior() -> None:
+    for q in ("Entry level software engineer job", "junior developer", "graduate role"):
+        assert ta.parse_query(q)["levels"] == ["graduate", "junior"]
+    assert ta.parse_query("junior developer, no graduate programs")["levels"] == ["junior"]
+    assert ta.parse_query("senior engineer")["levels"] == ["senior"]

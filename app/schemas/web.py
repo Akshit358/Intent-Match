@@ -53,6 +53,7 @@ class JobOut(BaseModel):
     city: Optional[str]
     mode: str
     level: str
+    years: Optional[int] = None
     tech: list[str]
     industries: list[str]
     citizens_only: bool
@@ -68,6 +69,7 @@ class JobOut(BaseModel):
 class SearchIn(BaseModel):
     query: str = Field(min_length=3, max_length=2000)
     hide_citizens_only: bool = False
+    include_unstated: bool = Field(default=False, description="Also show ads that give no level.")
     posted_within_days: Optional[int] = Field(default=None, ge=1, le=365)
     limit: int = Field(default=20, ge=1, le=50)
 
@@ -83,6 +85,7 @@ class SearchHit(BaseModel):
 class SearchOut(BaseModel):
     understood: dict
     total: int
+    unstated: int = Field(default=0, description="Matches that fit except that the ad gives no level.")
     ages: dict[int, int] = Field(default_factory=dict, description="Matches posted in the last N days.")
     results: list[SearchHit]
 

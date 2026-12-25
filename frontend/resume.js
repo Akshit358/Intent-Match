@@ -50,7 +50,7 @@ ${jobs.map((r, i) => [r, i]).filter(([r]) => r.verdict === tab && App.within(r.j
   const lacks = (r) => r.missing.filter((m) => m.kind !== "nice").map((m) => m.any.slice(0, 3).join(" or "));
   function jobCard(r, i) {
     const j = r.job, up = pct(r.could) - pct(r.fit), miss = lacks(r), strong = r.evidence.filter((e) => e.status === "strong").length;
-    return `<article class="job">${App.scoreOf(r)}<div><h3>${title(j)}</h3><p class="who">${facts(j)}</p><ul class="why">
+    return `<article class="job">${App.scoreOf(r)}<div><h3>${title(j)}</h3><p class="who">${facts(j)}</p>${App.credit(j)}<ul class="why">
 ${up > 1 ? `<li>Could reach about ${pct(r.could)} with tailoring</li>` : ""}${strong ? `<li>You clearly show ${strong} of the ${r.evidence.length} things it asks for</li>` : ""}${r.words.map((w) => `<li>You have ${esc(w.have)}, so you can add ${esc(w.want)}</li>`).join("")}
 ${r.parts.level < 0.6 ? `<li class="c">${cap(esc(j.level))} level, and you're set to ${esc(report.profile.level)}</li>` : ""}${miss.length ? `<li class="c">Not on your resume: ${esc(miss.slice(0, 5).join(", "))}</li>` : ""}${r.rough ? `<li class="c">This ad gives few details, so the score is a rough guide</li>` : ""}</ul></div>
 <div class="act"><button class="btn hot" data-kit="${i}">Get ready to apply</button></div></article>`;

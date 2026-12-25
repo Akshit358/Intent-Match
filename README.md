@@ -199,7 +199,7 @@ docker compose exec api python -m scripts.seed_sample_jobs      # four made-up j
 docker compose exec api python -m scripts.import_jobs --adzuna "software engineer" --where Melbourne --pages 2
 ```
 
-Then open `http://localhost:8000`. API docs are at `/docs`. Adzuna needs a free key in `.env`.
+Then open `http://localhost:8000`. API docs are at `/docs`. With `ADZUNA_APP_ID` and `ADZUNA_APP_KEY` set, each refresh also brings in graduate and junior roles from Adzuna.
 
 To run without Docker, start PostgreSQL 16 with pgvector and Redis, put `model.onnx` and `tokenizer.json` for all-MiniLM-L6-v2 in a folder, set `EMBEDDING_ONNX_DIR` to it, then run `uvicorn app.main:app`.
 

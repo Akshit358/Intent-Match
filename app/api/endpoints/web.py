@@ -161,7 +161,8 @@ async def stats(db: Db, conf: Conf) -> dict[str, Any]:
 @limiter.limit("30/minute")
 async def search(request: Request, body: SearchIn, db: Db, service: Search) -> SearchOut:
     return await service.search(
-        db, body.query, hide_citizens_only=body.hide_citizens_only, limit=body.limit, posted_within_days=body.posted_within_days
+        db, body.query, hide_citizens_only=body.hide_citizens_only, limit=body.limit, posted_within_days=body.posted_within_days,
+        include_unstated=body.include_unstated,
     )
 
 
@@ -330,4 +331,7 @@ async def write_letter(request: Request, job_id: uuid.UUID, body: LetterIn, user
 async def refresh_jobs(request: Request, db: Db, settings: Conf) -> dict[str, Any]:
     """Called once a day by the host. Safe to be public: it does nothing if it ran recently."""
 
-    return await refresh(db, request.app.state.embedding_service, settings.feed_min_hours)
+    keys = (settings.adzuna_app_id, settings.adzuna_app_key)
+    return await refresh(
+        db, request.app.state.embedding_service, settings.feed_min_hours, adzuna=keys if all(keys) else None
+    )
