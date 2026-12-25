@@ -1,6 +1,5 @@
 """Everything the website calls: accounts, search, saved jobs, saved searches."""
 
-from __future__ import annotations
 
 import uuid
 from datetime import datetime, timezone
