@@ -76,8 +76,16 @@ const Engine = (() => {
     }
     return [...ids.slice(0, 255), 102];
   }
-  async function embed(text) {
-    if (!session) return null;
+  // The model can only do one thing at a time, so requests queue. Repeats come from memory.
+  let queue = Promise.resolve(); const seen = new Map();
+  function embed(text) {
+    if (!session) return Promise.resolve(null);
+    if (seen.has(text)) return seen.get(text);
+    const job = queue.then(() => run(text)); queue = job.catch(() => {});
+    seen.set(text, job); job.catch(() => seen.delete(text)); if (seen.size > 500) seen.delete(seen.keys().next().value);
+    return job;
+  }
+  async function run(text) {
     const ids = tokens(text), t = (a) => new ort.Tensor("int64", BigInt64Array.from(a, BigInt), [1, ids.length]);
     const all = { input_ids: t(ids), attention_mask: t(ids.map(() => 1)), token_type_ids: t(ids.map(() => 0)) };
     const out = Object.values(await session.run(Object.fromEntries(session.inputNames.map((n) => [n, all[n]]))))[0];
