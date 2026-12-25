@@ -10,7 +10,9 @@
     "I want to write code that helps the environment",
   ];
   const STATUS = ["saved", "applied", "interview", "offer", "rejected"];
-  const PART = { meaning: "Meaning", skills: "Skills", level: "Level", industry: "Industry", mode: "Work mode" };
+  const FIT = { apply: "Good fit", tailor: "Fair fit", stretch: "Weak fit", blocked: "Citizens only" };
+  // The only score shown is how well the uploaded resume fits the ad.
+  const scoreOf = (f) => (f ? `<div class="sc v-${f.verdict}">${Math.round(f.fit * 100)}<small>${FIT[f.verdict]}</small></div>` : `<div class="sc none"><small>${App.hasResume() ? "Not scored" : ""}</small></div>`);
   let results = [], shown = 10, saved = new Map(), lastQuery = "", turn = 0;
 
   const say = (t) => { $("msg").textContent = t || ""; };
@@ -19,7 +21,7 @@
     const yes = [...u.levels.map(cap), ...u.tech, ...u.cities, ...(u.mode ? [cap(u.mode)] : []), ...u.industries.map((i) => cap(i))];
     const no = [...u.avoid_industries, ...u.avoid_tech, ...u.avoid_levels, ...(u.hide_citizens_only ? ["citizen-only jobs"] : [])];
     $("read").innerHTML = yes.map((c) => `<span class="chip">${esc(c)}</span>`).join("") + no.map((c) => `<span class="chip no">No ${esc(c)}</span>`).join("")
-      || `<span class="note">No specific skills, city or level found, so this is ranked by meaning alone.</span>`;
+      || `<span class="note">No specific skills, city or level found, so this shows everything similar.</span>`;
   }
   const when = (d) => (d ? "posted " + new Date(d + "T00:00").toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric" }) : "");
   const title = (j) => (link(j.url) ? `<a href="${esc(j.url)}" target="_blank" rel="noopener">${esc(j.title)}</a>` : esc(j.title));
@@ -27,16 +29,19 @@
 
   function card(h) {
     const j = h.job, on = saved.has(j.id);
-    const fit = App.fits.get(j.id);
-    return `<article class="job" data-id="${esc(j.id)}"><div class="sc">${Math.round(h.score * 100)}<small>${fit === undefined ? "out of 100" : `resume ${Math.round(fit * 100)}`}</small></div>
+    const fit = App.fits.get(j.id), good = h.good.filter((g) => !g.startsWith("very close"));
+    return `<article class="job" data-id="${esc(j.id)}">${scoreOf(fit)}
 <div><h3>${title(j)}</h3><p class="who">${facts(j)}</p>
-<ul class="why">${h.good.map((g) => `<li>${esc(cap(g))}</li>`).join("")}${h.check.map((g) => `<li class="c">${esc(cap(g))}</li>`).join("")}</ul>
-<details><summary>More about this job</summary><p>${esc(j.snippet)}</p>${j.tech.length ? `<p>Mentions: ${esc(j.tech.join(", "))}</p>` : ""}
-<div class="parts">${Object.entries(h.parts).map(([k, v]) => `<div><span>${PART[k]}</span><i><b style="width:${Math.round(v * 100)}%"></b></i><span>${Math.round(v * 100)}</span></div>`).join("")}</div></details></div>
+<ul class="why">${good.map((g) => `<li>${esc(cap(g))}</li>`).join("")}${h.check.map((g) => `<li class="c">${esc(cap(g))}</li>`).join("")}${fit?.missing.length ? `<li class="c">You're missing: ${esc(fit.missing.slice(0, 4).join(", "))}</li>` : ""}</ul>
+<details><summary>More about this job</summary><p>${esc(j.snippet)}</p>${j.tech.length ? `<p>Mentions: ${esc(j.tech.join(", "))}</p>` : ""}</details></div>
 <div class="act"><button class="btn" data-save aria-pressed="${on}">${on ? "Saved" : "Save"}</button></div></article>`;
   }
   function draw() {
-    $("list").innerHTML = results.slice(0, shown).map(card).join("");
+    // What was typed picks the jobs; among the ones close to it, the best resume fit comes first.
+    const top = Math.max(0, ...results.map((h) => h.score)), near = (h) => h.score >= top - 0.13, rank = (h) => { const f = App.fits.get(h.job.id); return !f ? -1 : f.verdict === "blocked" ? f.fit - 2 : f.fit; };
+    const list = App.fits.size ? [...results].sort((a, b) => near(b) - near(a) || rank(b) - rank(a)) : results, cut = list.findIndex((h) => !near(h));
+    $("add-resume").hidden = !!App.hasResume();
+    $("list").innerHTML = list.slice(0, shown).map((h, i) => (App.fits.size && i === cut && i > 0 ? `<h3 class="less">Less like your search</h3>` : "") + card(h)).join("");
     $("more").hidden = results.length <= shown;
   }
 
@@ -66,7 +71,7 @@
     if (Backend.user()) for (const s of await Backend.saved()) saved.set(s.job.id, s);
     $("saved-n").textContent = saved.size || "";
   }
-  window.App = { $, esc, cap, say, needUser, guard: (fn) => guard(fn), title, facts, view: (v) => view(v), loadSaved, fits: new Map(), onResume() {}, resetResume() {} };
+  window.App = { $, esc, cap, say, needUser, guard: (fn) => guard(fn), title, facts, view: (v) => view(v), loadSaved, fits: new Map(), hasResume: () => App.fits.size > 0, scoreOf: (f) => scoreOf(f), onResume() {}, resetResume() {}, async prepare() {} };
   async function guard(fn) { try { await fn(); } catch (e) { if (e.status === 401) { account(); needUser(fn); } else say(e.message); } }
 
   $("list").onclick = (e) => {
@@ -129,7 +134,7 @@
     e.preventDefault(); $("auth-go").disabled = true;
     try {
       await Backend[creating ? "register" : "login"]($("em").value, $("pw").value);
-      $("dlg").close(); account(); App.resetResume(); await loadSaved(); draw();
+      $("dlg").close(); account(); App.resetResume(); await loadSaved(); draw(); App.prepare().then(draw, () => {});
       const fn = after; after = null; if (fn) fn();
     } catch (x) { $("err").textContent = x.message; } finally { $("auth-go").disabled = false; }
   };
@@ -140,6 +145,7 @@
   $("form").onsubmit = (e) => { e.preventDefault(); search(); };
   $("q").onkeydown = (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); search(); } };
   $("cit").onchange = () => search();
+  $("add-resume").onclick = () => view("resume");
   $("more").onclick = () => { shown += 10; draw(); };
   $("live").onclick = () => search(true);
   $("keep").onclick = () => needUser(() => guard(async () => { await Backend.keepSearch(lastQuery); say("Kept. You'll find it under Saved jobs, with a count of new matches."); }));
@@ -147,9 +153,9 @@
   (async () => {
     account();
     try {
-      $("foot").textContent = await Backend.start({ onReady: () => search(), onLive: () => { $("live").hidden = false; }, onUser: async () => { account(); App.resetResume(); await loadSaved(); draw(); } });
+      $("foot").textContent = await Backend.start({ onReady: () => search(), onLive: () => { $("live").hidden = false; }, onUser: async () => { account(); App.resetResume(); await loadSaved(); draw(); App.prepare().then(draw, () => {}); } });
       account(); await loadSaved();
     } catch (e) { say(e.message); }
-    search();
+    search(); App.prepare().then(draw, () => {});
   })();
 }
