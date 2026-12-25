@@ -4,11 +4,6 @@
   const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
   const link = (u) => (/^https:\/\//.test(u || "") ? u : "");
   const cap = (s) => s[0].toUpperCase() + s.slice(1);
-  const EXAMPLES = [
-    "Junior full stack developer, React and TypeScript, avoid finance, I'm on a visa",
-    "Fully remote backend job using Go or Java",
-    "I want to write code that helps the environment",
-  ];
   const STATUS = ["saved", "applied", "interview", "offer", "rejected"];
   const FIT = { apply: "Good fit", tailor: "Fair fit", stretch: "Weak fit", blocked: "Citizens only" };
   // The only score shown is how well the uploaded resume fits the ad.
@@ -182,8 +177,6 @@
   };
   $("account").onclick = async () => { if (!Backend.user()) { after = null; return openAuth(); } await Backend.logout(); App.resetResume(); await loadSaved(); account(); view("search"); };
 
-  $("eg").innerHTML = EXAMPLES.map((x) => `<button type="button">${esc(x)}</button>`).join("");
-  $("eg").onclick = (e) => { const b = e.target.closest("button"); if (b) { $("q").value = b.textContent; search(); } };
   $("form").onsubmit = (e) => { e.preventDefault(); search(); };
   $("q").onkeydown = (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); search(); } };
   $("cit").onchange = $("age").onchange = () => search();

@@ -31,16 +31,13 @@ button{cursor:pointer}[hidden]{display:none!important}
 .ask{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;background:#fff;border-radius:10px;padding:10px}
 .ask textarea{border:0;background:#fff;color:#10172b;resize:vertical;min-height:76px;padding:8px;font-size:18px;border-radius:6px}
 .ask .btn{align-self:end;min-height:50px;font-size:17px}
-.eg{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
-.eg button{background:#1b3370;color:#e6ecff;border:0;border-radius:6px;min-height:44px;padding:6px 12px;text-align:left;font-size:15px}.eg button:hover{background:#274593}
 @media(max-width:560px){.ask{grid-template-columns:1fr}.ask .btn{width:100%}.ask textarea{min-height:124px}}
 </style>
 <header class="top"><div class="w">
  <nav class="bar" aria-label="Main"><b>IntentMatch</b>
   <button id="nav-search" aria-current="page">Search</button><button id="nav-resume">My resume</button><button id="nav-saved">Saved jobs <span id="saved-n"></span></button><button id="account"></button></nav>
  <div id="hero"><h1>Describe the job you want</h1>
- <form class="ask" id="form"><textarea id="q" aria-label="Describe the job you want" maxlength="2000">Graduate Python job in Melbourne, some days remote. Renewable energy would be great, no defence.</textarea><button class="btn hot" id="go">Find jobs</button></form>
- <div class="eg" id="eg" aria-label="Examples"></div></div>
+ <form class="ask" id="form"><textarea id="q" aria-label="Describe the job you want" maxlength="2000">Entry level software engineer job</textarea><button class="btn hot" id="go">Find jobs</button></form></div>
 </div></header>
 <style>
 main{padding-block:22px 60px}
